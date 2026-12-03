@@ -981,6 +981,81 @@ const groundsOf = (theme) => ({
        + ' on its own; unread: [' + unread.join(', ') + '], faint: ['
        + faint.join(', ') + ']');
   }
+  /* Replicata (the 2026-12-02 decisions, item 2: 03-hover-b,
+     dreev-approved): in dark mode, collide a blub save with a rival's
+     and hover the war dialog's "Overwrite with mine" (.warbtn.mine).
+     Expectata: its label keeps WCAG AA 4.5:1 on its hover paper in
+     both themes, and so does every war pill (Keep theirs too): the
+     pills the qual above scopes out. Resultata pre-fix: hovered, the
+     button kept its own red ink (--err-fg) over .warbtn:hover's shared
+     mint paper (--accent-soft), 3.47:1 in dark. Neither ink nor paper
+     is named here: the CASCADE picks them, among every rule whose
+     selector matches the real pill (index.html's markup, :hover
+     granted) and sets its color or background, the most specific
+     winning and the later on a tie. Specificity is counted only for
+     compound class and pseudo-class selectors (each part counts one),
+     and only unconditional rules are ranked, so a painting rule of any
+     other shape, or one inside an @media block, fails loudly as
+     unmodeled instead of being ranked by a model that is wrong for
+     it. */
+  {
+    const warDoc = new JSDOM(INDEX_HTML).window.document;
+    const flat = STYLE_CSS.replace(/\/\*[^]*?\*\//g, '')
+      .replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+    const media = [...flat.matchAll(
+      /@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g)]
+      .map((m) => [m.index, m.index + m[0].length]);
+    const pills = [...warDoc.querySelectorAll('.war-btns button')];
+    const faint = [];
+    const unmodeled = [];
+    for (const pill of pills) {
+      const won = {};  // 'ink' | 'paper' -> the cascade's { spec, val }
+      for (const m of flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const paints = [];
+        for (const d of m[2].split(';')) {
+          const i = d.indexOf(':');
+          if (i < 0) continue;
+          const prop = d.slice(0, i).trim();
+          const role = prop === 'color' ? 'ink'
+            : /^background(-color)?$/.test(prop) ? 'paper' : null;
+          if (role) paints.push([role, d.slice(i + 1).trim()]);
+        }
+        for (const raw of paints.length ? m[1].split(',') : []) {
+          const sel = raw.trim().replace(/\s+/g, ' ');
+          if (sel.includes('::')
+              || !pill.matches(sel.replace(/:hover/g, ''))) continue;
+          if (!/^(?:\.[\w-]+|:[\w-]+)+$/.test(sel)
+              || media.some(([a, b]) => m.index > a && m.index < b)) {
+            unmodeled.push(sel);
+            continue;
+          }
+          const spec = sel.match(/[.:]/g).length;
+          for (const [role, val] of paints) {
+            if (!won[role] || spec >= won[role].spec) {
+              won[role] = { spec, val };
+            }
+          }
+        }
+      }
+      const ink = won.ink && won.ink.val;
+      const paper = won.paper && won.paper.val;
+      for (const theme of Object.keys(PALETTE)) {
+        const c = ink && paper
+          ? contrast(paintOf(theme, ink), paintOf(theme, paper)) : 0;
+        if (c < 4.5) {
+          faint.push(theme + ' .' + [...pill.classList].join('.') + ' '
+            + ink + ' on ' + paper + ' ' + c.toFixed(2));
+        }
+      }
+    }
+    ok(pills.some((p) => p.classList.contains('mine'))
+       && unmodeled.length === 0 && faint.length === 0,
+       'every war pill keeps its label AA on its hover paper, both'
+       + ' themes (WCAG 4.5:1), as the cascade resolves it hovered;'
+       + ' judged: [' + pills.map((p) => '.' + [...p.classList].join('.'))
+         .join(', ') + '], faint: [' + faint.join(', ') + '], unmodeled: ['
+       + unmodeled.join(', ') + ']');
+  }
   /* Replicata (item B, dreev-approved): look at a sealed auction
      where bob hasn't bid, mid-breath. Expectata: an awaited name
      breathes in INK — every stop of breathe-ink a NEUTRAL token —
@@ -1000,6 +1075,33 @@ const groundsOf = (theme) => ({
     ok(stops.length >= 2 && hued.length === 0,
        'awaiting names breathe in neutral ink, never a status hue:'
        + ' breathe-ink stops ' + JSON.stringify(stops));
+  }
+  /* Replicata (the 2026-12-02 decisions, item 3: 04-motion-a,
+     dreev-approved): open a sealed auction where bob hasn't bid, in
+     light mode, and watch his empty slot. Expectata: it breathes in
+     its dashed BORDER only; its fill stays the page-colored well the
+     slot rule paints. Resultata pre-fix: every stop of @keyframes
+     breathe set a background-color too, swinging the fill from --bg
+     to --accent-soft and back (1.27:1, the peak within 1.06:1 of the
+     white card), so every waiting slot blinked near-white, in sync.
+     Read from the keyframes, naming no color: every stop moves a
+     border property and none paints a background. */
+  {
+    const kf = STYLE_CSS.replace(/\/\*[^]*?\*\//g, '').match(
+      /@keyframes breathe\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/);
+    const stops = kf
+      ? [...kf[1].matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+          at: m[1].trim(),
+          props: m[2].split(';').filter((d) => d.includes(':'))
+            .map((d) => d.slice(0, d.indexOf(':')).trim()),
+        }))
+      : [];
+    ok(stops.length >= 2
+       && stops.every((s) => s.props.some((p) => p.startsWith('border'))
+         && !s.props.some((p) => p.startsWith('background'))),
+       'the waiting slot breathes in its dashed border only: every stop'
+       + ' of @keyframes breathe moves a border and none paints a'
+       + ' background; stops ' + JSON.stringify(stops));
   }
   /* --- installable: a real manifest, with the gavel as the icon ------- */
   const MANIFEST = JSON.parse(
@@ -6579,6 +6681,62 @@ const groundsOf = (theme) => ({
      && !row(dEsc.window.document, 'oops'),
      'Escape in the + row abandons the typed name: cleared, not'
      + ' committed (the blur that follows finds nothing)');
+  /* Replicata (the 2026-12-02 decisions, item 14: 08-small-a,
+     dreev-approved): in your bid field, type past the bid limit (the
+     field rings red, live) and press Escape; or press Enter on the
+     empty field (the empty-bid ring), then Escape. The same two moves
+     in the + row: a name past its limit, or Enter on nothing.
+     Expectata: the ring goes with the words Escape reverts, and the
+     field reads clean like any never-minded field. Resultata pre-fix:
+     the words reverted but the ring stayed, the bid field's until
+     news re-rendered the rows (still red after 11s of quiet, in
+     Chrome) and the + row's until its next keystroke. Each ring is
+     first seen to rise (the control), then judged at once after the
+     Escape, the state the field keeps until something else happens.
+     The overlong words are the limit quals' own one-past fixtures:
+     lateLong for the bid, LONGA for the name. */
+  const dRing = await makePage('/escring?api=' + API_URL);
+  const ringDoc = dRing.window.document;
+  addName(dRing, 'ann');  // the first add self-claims: the editor is hers
+  await until(() => myEditor(ringDoc) !== null && drained());
+  const ringEsc = (f) => f.dispatchEvent(new dRing.window.KeyboardEvent(
+    'keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  const ringEd = myEditor(ringDoc);
+  ringEd.focus();
+  ringEd.value = lateLong;
+  ringEd.dispatchEvent(new dRing.window.Event('input', { bubbles: true }));
+  ok(ringEd.classList.contains('error'),
+     'control: a bid draft one past the limit rings the field live');
+  ringEsc(ringEd);
+  ok(ringEd.value === '' && !ringEd.classList.contains('error'),
+     'Escape takes the objection ring with the words: the overlong bid'
+     + ' draft reverts and the field reads clean');
+  ringEd.focus();
+  ringEd.dispatchEvent(new dRing.window.KeyboardEvent('keydown',
+    { key: 'Enter', bubbles: true, cancelable: true }));
+  ok(ringEd.classList.contains('error'),
+     'control: Enter on the empty bid field rings it');
+  ringEsc(ringEd);
+  ok(ringEd.value === '' && !ringEd.classList.contains('error'),
+     'Escape takes the objection ring with the words: the empty-bid'
+     + ' ring goes too');
+  const ringPlus = ringDoc.getElementById('roster-input');
+  ringPlus.focus();
+  type(dRing, 'roster-input', LONGA);
+  ok(ringPlus.value === LONGA && ringPlus.classList.contains('error'),
+     'control: a name one past the limit rings the + row live');
+  ringEsc(ringPlus);
+  ok(ringPlus.value === '' && !ringPlus.classList.contains('error'),
+     'Escape takes the objection ring with the words: the overlong'
+     + ' name reverts and the + row reads clean');
+  ringPlus.focus();
+  submitName(dRing);
+  ok(ringPlus.classList.contains('error'),
+     'control: Enter on the empty + row rings it');
+  ringEsc(ringPlus);
+  ok(ringPlus.value === '' && !ringPlus.classList.contains('error'),
+     'Escape takes the objection ring with the words: the empty-name'
+     + ' ring goes too');
 
   /* --- 2t4. the singleton tip's three regression pins ------------------
      (found by inspection in the Floating UI glue, pinned after the

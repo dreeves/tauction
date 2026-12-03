@@ -55,7 +55,8 @@ const gas = makeGas();
 // pre-wire objection anyway)
 const STR = new Function(
   fs.readFileSync(path.join(REPO, 'stringles.js'), 'utf8')
-  + '; return { bidTooLongBanner, submitCopy, missedGavelBanner };')();
+  + '; return { bidTooLongBanner, submitCopy, missedGavelBanner,'
+  + ' revealCopy };')();
 
 // Answer any request to the deployed API URL with the local Code.gs
 // logic; write ops can be artificially delayed for in-flight-race
@@ -2226,11 +2227,16 @@ async function bid(page, bidText) {
       ok(oneGap(named.blocks), 'one rhythm on a named page at '
          + vp.width + 'px: every top-level block keeps the same'
          + ' visible gap to the next — ' + JSON.stringify(named.blocks));
+      // [amended for the 2026-12-02 decisions, dreev-approved: the
+      // floor tightened from an invented 1.75 to the house's 2:1
+      // proximity floor (ATTACHMENT IS A RATIO's Gestalt floor), with
+      // the rows at 14px (dreev's 05-ledger-a pick, 2.19:1); at 12px
+      // they sat at 1.875:1, under it — a strengthening]
       ok(named.rows.length === 3 && named.rows.every((g) =>
-           g.within > 0 && g.between >= 1.75 * g.within),
+           g.within > 0 && g.between >= 2 * g.within),
          'ledger rows group as rows at ' + vp.width + 'px: the daylight'
-         + ' between two rows clearly exceeds the daylight inside one'
-         + ' — ' + JSON.stringify(named.rows));
+         + ' between two rows is at least TWICE the daylight inside one'
+         + ' (the 2:1 proximity floor) — ' + JSON.stringify(named.rows));
       await rh.click('#desctoggle');
       await rh.waitForFunction(() =>
         !document.getElementById('desc').classList.contains('viewing'));
@@ -2933,6 +2939,162 @@ async function bid(page, bidText) {
          + ' stands where it stays once init names the page ('
          + JSON.stringify({ ...before, after }) + ')');
       await boot.close();
+    }
+    /* ...AND THE BARE LANDING HOLDS ITS LINE TOO (the 2026-12-02
+       decisions, 02-coldload-a, dreev's C: "conditioning on the URL
+       seems reasonable here"). Replicata: open the bare landing page,
+       /, on a touch phone with app.js held on the wire exactly as
+       above. Expectata: the cold first paint is already the landing's
+       final shape — the description card's top, and the footer's top
+       (the page's last block, so anything above it that grows at init
+       moves it), each stand where they stay once init has stamped the
+       page unnamed (within 1px). Resultata pre-fix: before app.js the
+       page could only read as named — no naming card — so init's swap
+       dropped the naming card in above the description, pushing the
+       description 131px and the footer 183px down. */
+    {
+      let release;
+      const appJs = new Promise((r) => { release = r; });
+      const cold = await makePage(browser, PHONE, appJs);
+      const landed = cold.goto(BASE + '/', { waitUntil: 'networkidle0' });
+      landed.catch(() => {});  // the orphan guard above, same reason
+      // stringles.js has run and app.js has not: the paint before init
+      await cold.waitForFunction(() =>
+        typeof nameStoneTip === 'string', { polling: 50 });
+      const tops = () => ({
+        pending: typeof wireUp === 'undefined',
+        desc: document.getElementById('desc').getBoundingClientRect().top,
+        footer: document.querySelector('footer').getBoundingClientRect()
+          .top,
+      });
+      const before = await cold.evaluate(tops);
+      release();
+      await landed;
+      // init's landing leg runs whole in app.js's own turn (no await
+      // on it): the page stamped unnamed, the caret in the name field
+      await cold.waitForFunction(() =>
+        typeof wireUp === 'function'
+        && document.body.classList.contains('unnamed')
+        && document.activeElement === document.getElementById('slug'));
+      const after = await cold.evaluate(tops);
+      const seen = JSON.stringify({ before, after });
+      ok(before.pending && Math.abs(after.desc - before.desc) < 1,
+         "the bare landing's first paint holds its line: the description"
+         + ' stands where it stays once init stamps the page unnamed ('
+         + seen + ')');
+      ok(Math.abs(after.footer - before.footer) < 1,
+         "...and so does everything under it: the bare landing's footer"
+         + ' stands where it stays once init has run (' + seen + ')');
+      await cold.close();
+    }
+    /* ===== EVERY FIELD RING SITS OUTSIDE ITS BORDER (the 2026-12-02
+       decisions, 06-dark-b, dreev's "ring outside" for all seven field
+       rings, focus and objection alike) =====
+       Replicata: on a desktop, focus each kind of field — the
+       landing's auction name, a person's name cell, the + row, your
+       bid editor, the blub's source — raise the objections (a blank
+       auction name left behind; an overlong + row name, bid and blub,
+       each put in while its field still has focus), and Tab onto a
+       button. Expectata: every field ring is drawn OUTSIDE the field's
+       own border, exactly as the keyboard-focused button's ring is:
+       the same outline-offset, never a negative one. Resultata: every
+       field ring sat at -1px, overlapping the field's quiet border, so
+       focus read as a faint hue change (on your own green bid field it
+       nearly vanished), while every button's ring stood 1px off its
+       edge. */
+    gas.handle({ action: 'add', slug: 'ringside', snym: 'ann',
+      usid: 'usid-ringside-ann' });
+    gas.handle({ action: 'add', slug: 'ringside', snym: 'bob',
+      usid: 'usid-ringside-bob' });
+    {
+      // a drawn ring as its host's computed outline
+      const ring = (sel) => {
+        const cs = getComputedStyle(document.querySelector(sel));
+        return { style: cs.outlineStyle,
+                 width: parseFloat(cs.outlineWidth),
+                 offset: parseFloat(cs.outlineOffset),
+                 color: cs.outlineColor };
+      };
+      const err = (pg) => pg.evaluate(() => {
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--err-fg)';
+        document.body.append(probe);
+        const danger = getComputedStyle(probe).color;
+        probe.remove();
+        return danger;
+      });
+      const rp = await makePage(browser, DESKTOP);
+      await rp.goto(BASE + '/', { waitUntil: 'networkidle0' });
+      const rings = {};  // label -> [ring, does it have to be red?]
+      // the landing's auction name holds the caret from arrival
+      await rp.waitForFunction(() =>
+        document.activeElement === document.getElementById('slug'));
+      rings['auction name, focused'] = [await rp.evaluate(ring, '#slug'),
+                                        false];
+      // Shift+Tab: the keyboard lands on the button before the field
+      // (focus-visible by keyboard, the button ring's own state), and
+      // the name left blank behind it raises its objection
+      await rp.keyboard.down('Shift');
+      await rp.keyboard.press('Tab');
+      await rp.keyboard.up('Shift');
+      const button = await rp.evaluate(() => {
+        const b = document.activeElement;
+        const cs = getComputedStyle(b);
+        return { at: b.tagName + '#' + b.id,
+                 visible: b.tagName === 'BUTTON'
+                   && b.matches(':focus-visible'),
+                 style: cs.outlineStyle,
+                 width: parseFloat(cs.outlineWidth),
+                 offset: parseFloat(cs.outlineOffset) };
+      });
+      rings['auction name, blank and left behind'] =
+        [await rp.evaluate(ring, '#slug'), await err(rp)];
+      await rp.goto(BASE + '/ringside', { waitUntil: 'networkidle0' });
+      await rp.waitForSelector('.tile[data-snym="bob"]');
+      await rp.click('.tile[data-snym="bob"] .rename input');
+      rings["a person's name cell, focused"] = [await rp.evaluate(ring,
+        '.tile[data-snym="bob"] .tile-name'), false];
+      await rp.keyboard.press('Escape');  // leaves, renaming nothing
+      await rp.click('#roster-input');
+      rings['the + row, focused'] =
+        [await rp.evaluate(ring, '.addrow .at-wrap'), false];
+      await rp.type('#roster-input', 'x'.repeat(21));  // overlong: the
+                                                        // live objection
+      rings['the + row, focused and objecting'] =
+        [await rp.evaluate(ring, '.addrow .at-wrap'), await err(rp)];
+      await rp.keyboard.press('Escape');  // the words and their ring go
+      await rp.click('.tile[data-snym="ann"] .tu');  // claiming drops the
+      await rp.waitForFunction(() =>     // caret in your bid editor
+        document.activeElement === document.querySelector(
+          '.tile.mine .rebid textarea'));
+      rings['your bid editor, focused'] =
+        [await rp.evaluate(ring, '.tile.mine .rebid textarea'), false];
+      // one paste-like insertion past each limit (160 for a bid, 2000
+      // for the blub): the live objection, focus kept
+      await rp.keyboard.sendCharacter('x'.repeat(161));
+      rings['your bid editor, focused and objecting'] =
+        [await rp.evaluate(ring, '.tile.mine .rebid textarea'),
+         await err(rp)];
+      await rp.keyboard.press('Escape');  // the draft and its ring go
+      await rp.click('#desctoggle');
+      await rp.waitForFunction(() =>
+        document.activeElement === document.getElementById('descedit'));
+      rings["the blub's source, focused"] =
+        [await rp.evaluate(ring, '#descedit'), false];
+      await rp.keyboard.sendCharacter('x'.repeat(2001));
+      rings["the blub's source, focused and objecting"] =
+        [await rp.evaluate(ring, '#descedit'), await err(rp)];
+      await rp.click('#descdiscard');
+      ok(button.visible && button.style !== 'none' && button.width > 0
+         && Object.values(rings).every(([r, red]) =>
+              r.style !== 'none' && r.width > 0
+              && (red === false || r.color === red)
+              && r.offset === button.offset && r.offset >= 0),
+         'every field ring sits OUTSIDE its border, as a keyboard-focused'
+         + " button's does: the same outline-offset, never negative, for"
+         + ' focus and objection rings alike — '
+         + JSON.stringify({ button, rings }));
+      await rp.close();
     }
     await fresh.type('#roster-input', 'x'.repeat(21));
     await fresh.keyboard.press('Enter');  // the overlong objection
@@ -3901,6 +4063,32 @@ async function bid(page, bidText) {
     ok(await eric.$eval('.desctoggle svg',
          (e) => getComputedStyle(e).animationName) === 'scribble',
        'the busy pencil rocks: the scribble animation is live');
+    /* Replicata (the 2026-12-02 decisions, the wave-through batch):
+       the same scene — dalia opened the editor on an auction with NO
+       description yet, so eric's pencil stands in the empty state's
+       invitation, whose words wear the hint's muted ink. Expectata:
+       the pencil GLYPH itself wears the accent ink — someone's at the
+       desk — whatever ink the invitation's words wear, so the signal
+       holds even where Reduce Motion stills the rocking. Resultata:
+       the accent rode the button's own color, which the empty state's
+       muted outranked, so on an empty blub the busy pencil stayed
+       muted and only its motion said anything. */
+    ok(await eric.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--accent)';
+      document.body.append(probe);
+      const accent = getComputedStyle(probe).color;
+      probe.remove();
+      const pencil = document.getElementById('desctoggle');
+      return document.getElementById('descview').textContent === ''
+        // the fixture's precondition: the invitation stands
+        && getComputedStyle(pencil, '::before').content !== 'none'
+        // the ink the glyph actually paints
+        && getComputedStyle(pencil.querySelector('svg path')).fill
+             === accent;
+    }), 'on an EMPTY blub the busy pencil glyph wears the accent ink,'
+       + " not the invitation's muted: someone's at the desk, said in"
+       + ' ink as well as motion');
     await shoot(eric, 'story-scribbling-pencil');
     await dalia.click('#descdiscard');
     await eric.waitForFunction(() => !document.getElementById('desc')
@@ -3909,6 +4097,116 @@ async function bid(page, bidText) {
          === await eric.evaluate(() => descVerTip(0)),
        "dalia's DISCARD rests eric's pencil, the tip back to the"
        + ' bare version');
+
+    /* ============ STILL UNDER REDUCE MOTION (the 2026-12-02
+       decisions, 04-motion-c1 and c2, dreev: "half speed for people
+       who hate motion") ============
+       Replicata: two viewers open an auction with seats still waiting
+       — one whose system asks for reduced motion, one with no
+       preference — while a rival device sits at the blub's desk (the
+       scribbling pencil) and then re-bids (the incoming shimmer), and
+       the ledger is busy (the hammering gavel). Expectata: the reduced
+       viewer sees nothing move but the gavel — no breathing names or
+       slots, no scribbling pencil, no shimmer, every one of which the
+       other viewer's page runs (the fixture's own proof) — and the
+       gavel keeps hammering, every part of it at exactly twice the
+       period the no-preference page runs, both read off the live
+       animations. Resultata: the reduced-motion opt-out named bare
+       selectors that lost the cascade to the rules starting each
+       animation, so under Reduce Motion the waiting names breathed,
+       the pencil scribbled, the shimmer swept, and the gavel hammered
+       at full speed. */
+    for (const snym of ['ann', 'ben', 'cal']) {
+      gas.handle({ action: 'add', slug: 'stillwater', snym,
+        usid: 'usid-stillwater-' + snym });
+    }
+    const STILL_RIVAL = { dvid: 'dev-stillwater-rival',
+      anym: 'Mac Firefox en-US in Portland, OR' };
+    gas.handle({ action: 'bid', slug: 'stillwater', snym: 'ben',
+      usid: 'usid-stillwater-ben', xbid: 'one', ...STILL_RIVAL });
+    // the rival's desk beat (its editing presence stays fresh 25s)
+    gas.handle({ action: 'editing', slug: 'stillwater', ...STILL_RIVAL });
+    const still = {};
+    for (const pref of ['reduce', 'no-preference']) {
+      const pg = await makePage(browser, DESKTOP);
+      await pg.emulateMediaFeatures(
+        [{ name: 'prefers-reduced-motion', value: pref }]);
+      await pg.goto(BASE + '/stillwater', { waitUntil: 'networkidle0' });
+      await pg.waitForFunction(() => document.getElementById('desc')
+        .classList.contains('scribbling'));
+      still[pref] = pg;
+    }
+    gas.handle({ action: 'editing', slug: 'stillwater', ...STILL_RIVAL });
+    gas.handle({ action: 'bid', slug: 'stillwater', snym: 'ben',
+      usid: 'usid-stillwater-ben', xbid: 'two', ...STILL_RIVAL });
+    // each page's CSS animations, read in the very poll tick its
+    // render lands the re-bid (the shimmer's class lives only until
+    // the next render), with both gavels made busy for that one
+    // synchronous read: #status.stale and #desc.committed are the
+    // app's own busy signals, flipped by hand purely to read the CSS
+    // truths (the veil's precedent, story 1) and put straight back
+    const moving = {};
+    await Promise.all(Object.entries(still).map(async ([pref, pg]) => {
+      const seen = await pg.waitForFunction(() => {
+        if (document.querySelector('#tiles .tile.updated') === null) {
+          return false;
+        }
+        const busy = [[document.getElementById('status'), 'stale'],
+          [document.getElementById('desc'), 'committed']]
+          .map(([el, c]) => {
+            const had = el.classList.contains(c);
+            el.classList.add(c);
+            return () => el.classList.toggle(c, had);
+          });
+        const anims = document.getAnimations()
+          .filter((a) => a instanceof CSSAnimation).map((a) => {
+            const t = a.effect.target;
+            const g = t.closest('.gavel');
+            return { name: a.animationName,
+              part: t.matches('.gavel .mallet, .gavel .bang, .gavel .block'),
+              at: (g ? g.parentElement.id + ' gavel ' : '')
+                + t.tagName.toLowerCase() + '.' + [...t.classList].join('.'),
+              ms: a.effect.getTiming().duration };
+          });
+        busy.forEach((restore) => restore());
+        return { reduce: matchMedia('(prefers-reduced-motion: reduce)')
+                   .matches,
+          waiting: document.querySelectorAll(
+            '#tiles .tile:not(.has-bid):not(.mine)').length,
+          scribbling: document.getElementById('desc').classList
+            .contains('scribbling'),
+          anims };
+      }, { polling: 50, timeout: 20000 });  // inside the rival's 25s
+                                     // presence: a slow poll times out
+                                     // before the fixture can age out
+      moving[pref] = await seen.jsonValue();
+      await pg.close();
+    }));
+    {
+      const [R, N] = [moving.reduce, moving['no-preference']];
+      const hammer = (m) => Object.fromEntries(m.anims
+        .filter((a) => a.part).map((a) => [a.at + ' ' + a.name, a.ms]));
+      const [hr, hn] = [hammer(R), hammer(N)];
+      ok(R.reduce && !N.reduce
+         && [R, N].every((m) => m.waiting >= 2 && m.scribbling)
+         && ['breathe-ink', 'breathe', 'scribble', 'shimmer'].every((n) =>
+              N.anims.some((a) => a.name === n))
+         && R.anims.length > 0 && R.anims.every((a) => a.part),
+         'under Reduce Motion nothing moves but the gavel: no breathing'
+         + ' names or slots, no scribbling pencil, no incoming shimmer —'
+         + ' all running on the no-preference page beside it — '
+         + JSON.stringify({ reduce: R.anims.map((a) => a.at + ' '
+             + a.name), noPreference: N.anims.map((a) => a.at + ' '
+             + a.name) }));
+      ok(Object.keys(hn).length > 0
+         && JSON.stringify(Object.keys(hr).sort())
+              === JSON.stringify(Object.keys(hn).sort())
+         && Object.keys(hn).every((k) => hr[k] === 2 * hn[k]),
+         'under Reduce Motion the busy gavels hammer at exactly half'
+         + ' speed: every part runs twice the period the no-preference'
+         + ' page runs — ' + JSON.stringify({ reduce: hr,
+             noPreference: hn }));
+    }
 
     /* ============ THE LIVE-WIRE STORY (dreev 2026-07-30: "more
        realistic quals" — he tests with chrome and firefox against
@@ -4748,21 +5046,33 @@ async function bid(page, bidText) {
     await why.waitForSelector('#tiles .tile.has-bid');
     // the button's caption as RENDERED: the ::after's computed
     // content, and its footprint — the same button re-measured with
-    // the tip lifted for one synchronous read (no event-loop turn,
+    // the gray lifted for one synchronous read (no event-loop turn,
     // so nothing of the app's can see the gap) and put straight back
+    // [amended for the 2026-12-02 decisions, dreev-approved: the
+    // cold-load decision makes every gray button hold its caption's
+    // line, tipped or not (.reveal:disabled::after, min-height 1lh),
+    // so lifting the tip no longer lifts the caption's box and the
+    // footprint read 0; lifting the gray does, the box's one gate now
+    // (on the old stylesheet both lifts measure the same 24px). And a
+    // closed page's button is gray and tipless, so its ::after now
+    // computes an empty caption rather than none: the caption still
+    // leaves there — no words, and the button renders no box at all
+    // (the Closed stamp takes its slot). Was: the tip lifted, and
+    // closed content 'none'.]
     const caption = () => why.evaluate(() => {
       const b = document.getElementById('reveal');
       const after = getComputedStyle(b, '::after');
       const tip = b.getAttribute('data-tip');
       const h = b.getBoundingClientRect().height;
       let bare = h;
-      if (tip !== null) {
-        b.removeAttribute('data-tip');
+      if (b.disabled) {
+        b.disabled = false;
         bare = b.getBoundingClientRect().height;
-        b.setAttribute('data-tip', tip);
+        b.disabled = true;
       }
       return { coarse: matchMedia('(pointer: coarse)').matches,
                disabled: b.disabled, tip, content: after.content,
+               shown: b.checkVisibility(),
                grew: h - bare, line: parseFloat(after.fontSize),
                fits: b.scrollWidth <= b.clientWidth
                  && document.scrollingElement.scrollWidth <= innerWidth };
@@ -4781,13 +5091,52 @@ async function bid(page, bidText) {
        && waiting.content
             === '"' + waiting.tip.replace(/["\\]/g, '\\$&') + '"'
        && waiting.grew >= waiting.line && waiting.fits
-       && [armed, closed].every((c) =>
-            c.tip === null && c.content === 'none'),
+       && armed.tip === null && armed.content === 'none'
+       && closed.tip === null && ['none', '""'].includes(closed.content)
+       && !closed.shown,
        'on a phone the grayed REVEAL! captions its own tip words in'
        + ' plain sight — at least one real line, wrapped inside the'
        + ' pill — and the caption leaves with the gray: none armed,'
        + ' none closed: ' + JSON.stringify({ waiting, armed, closed }));
     await why.close();
+
+    /* ===== THE GRAY REVEAL! IS CALLED WHAT IT SAYS (the 2026-12-02
+       decisions, 07-principle-c, dreev's yes to label in name, WCAG
+       2.5.3) =====
+       Replicata: open an auction with one bid still out, and the bare
+       landing page, and ask the accessibility tree what the gray
+       REVEAL! is called. Expectata: its accessible name contains the
+       label it prints (dreev's REVEAL! copy, derived from stringles),
+       so a speech-control user can say what they see; its caption's
+       reason may ride along. Resultata: the tip was stamped as the
+       button's aria-label as well, which REPLACES a button's content
+       as its name, so the gray button was called only by its tip
+       ("Waiting for ann to bid...") and the printed REVEAL! was
+       nowhere in it. */
+    gas.handle({ action: 'add', slug: 'saylabel', snym: 'ann',
+                 usid: 'usid-saylabel-ann' });
+    gas.handle({ action: 'add', slug: 'saylabel', snym: 'bob',
+                 usid: 'usid-saylabel-bob' });
+    gas.handle({ action: 'bid', slug: 'saylabel', snym: 'bob',
+                 usid: 'usid-saylabel-bob', xbid: 'two' });
+    {
+      const say = await makePage(browser, PHONE);
+      for (const [where, url] of [['a waiting page', '/saylabel'],
+                                  ['the bare landing', '/']]) {
+        await say.goto(BASE + url, { waitUntil: 'networkidle0' });
+        // gray, with its reason stamped: the state a reader meets
+        await say.waitForSelector('#reveal:disabled[data-tip]');
+        const ax = await say.accessibility.snapshot(
+          { root: await say.$('#reveal') });
+        ok(ax !== null && ax.role === 'button' && ax.disabled === true
+           && typeof ax.name === 'string'
+           && ax.name.includes(STR.revealCopy),
+           'on ' + where + " the gray REVEAL!'s accessible name contains"
+           + ' the label it prints, not just its tip: '
+           + JSON.stringify(ax));
+      }
+      await say.close();
+    }
 
     ok(pageErrors.length === 0,
        'ZERO page errors across every story flow (the net catches'

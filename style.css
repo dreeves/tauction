@@ -654,10 +654,11 @@ body.unnamed .field .gorow { display: flex; }
   background: var(--card);
 }
 
-/* before app.js stamps its label (a cold first paint), the empty pill
-   holds one line of height, so the landing doesn't shift when the
-   words land (the 2026-12-02 cold-load decision) */
-.field .go:empty::before { content: '\00a0'; }
+/* before app.js stamps their labels (a cold first paint), an empty
+   START or REVEAL! holds one line of height, so nothing below it
+   shifts when the words land (the 2026-12-02 cold-load decision) */
+.field .go:empty::before,
+.reveal:empty::before { content: '\00a0'; }
 
 /* ...and while the page is unnamed, everything downstream WAITS,
    grayed — never hidden (the fields inside are already disabled).

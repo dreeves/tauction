@@ -775,7 +775,8 @@ function syncHot(f) {
   // (input), Escape's revert (its blur lands here via focusout), and
   // every render's sweep after updateRow rebuilds the editor's own
   // className wholesale. A toggle beside the input listener's
-  // overlong ring would outlive an Escaped draft.
+  // overlong ring would have outlived an Escaped draft, as that ring
+  // itself did until Escape learned to take it along (2026-12-02).
   home.classList.toggle('sprawl', sprawls(f.value));
   // a frozen field's dead draft keeps its grayed button as the
   // visible reason it will never send (updateRow's too-late tip
