@@ -8,7 +8,9 @@
 <!-- the kawaii boxed gavel (dreev's art); full-size source:
      icons/gavelbox-512.png -->
 <link rel="icon" type="image/png" href="/icons/favicon.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?nameplate">
+<script src="stringles.js"
+  onload='document.documentElement.style.setProperty("--needNameTip", `"${CSS.escape(needNameTip)}"`)'></script>
 <!-- installable as a proper app (the icon is the gavel); without
      this, Android's "install" is only Chrome's fallback shortcut -->
 <link rel="manifest" href="/manifest.json">
@@ -38,7 +40,7 @@
      (the bare / is the unnamed landing) and a cold first paint
      already has its final shape on both roads. app.js's syncNamed
      stays the owner of body.unnamed and corrects any guess at init. -->
-<script>document.body.classList.toggle('unnamed', location.pathname === '/');</script>
+<script>document.body.classList.toggle('unnamed', ['/', '/index.html'].includes(location.pathname));</script>
 <main>
   <div class="corner">
     <!-- the Android-style share glyph (three nodes, two links), inline
@@ -197,7 +199,7 @@
   <footer>
     <a href="/sourcery.html">sourcery</a>
     <span class="sep">·</span>
-    <span class="version">v2026.12.02-b</span>
+    <span class="version">v2026.12.03-a</span>
   </footer>
 </main>
 
@@ -278,7 +280,6 @@ It’s fun.
 <script src="vendor/floating-ui.dom.umd.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="vendor/confetti.browser.js"></script>
-<script src="stringles.js"></script>
-<script src="app.js"></script>
+<script src="app.js?nameplate"></script>
 </body>
 </html>

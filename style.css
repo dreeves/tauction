@@ -808,7 +808,9 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
   /* waiting = a dashed outline pill (the slot the button will
      become); armed = the filled candy pill below */
   border: 3px dashed var(--border);
-  border-radius: 999px;
+  /* One line keeps its pill ends. With many lines, the corners stop
+     growing before the curve can cut into the first or last name. */
+  border-radius: 3rem;
   cursor: default;
 }
 
@@ -845,6 +847,9 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
   letter-spacing: 0;
   text-wrap: balance;  /* a wrapped roll never orphans "bid..." */
 }
+
+/* Until app.js stamps the button, let the landing copy wrap at its real width. */
+body.unnamed .reveal:empty::after { content: var(--needNameTip); }
 
 @keyframes armglow {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }

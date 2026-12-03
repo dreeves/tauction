@@ -155,6 +155,14 @@ Two independent ship lanes, one per runtime. Green quals
    new-page/old-server window between those is the direction
    ERROR2157's hint names, and it heals when the deploy lands.
 
+The nameplate script checks its script URL and required heading before
+wiring controls. A mismatch leaves the auction inert and shows dreev’s
+refresh message. The browser’s ordinary refresh retries the same URL.
+If a future redesign needs another compatibility fix, consider giving each JS
+and CSS file a URL based on its contents. Retain the files from successful
+Pages releases for an agreed period so an old tab can still fetch its
+matching files. The cost is extra storage for each distinct version.
+
 ## Deploying Code.gs
 
 ```sh

@@ -9,7 +9,7 @@
 //
 // Run: node quals/story-quals.js   (needs Chrome or Chromium installed)
 'use strict';
-const { spawn } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer-core');
@@ -56,7 +56,7 @@ const gas = makeGas();
 const STR = new Function(
   fs.readFileSync(path.join(REPO, 'stringles.js'), 'utf8')
   + '; return { bidTooLongBanner, submitCopy, missedGavelBanner,'
-  + ' revealCopy };')();
+  + ' revealCopy, staleVersionBanner };')();
 
 // Answer any request to the deployed API URL with the local Code.gs
 // logic; write ops can be artificially delayed for in-flight-race
@@ -64,11 +64,9 @@ const STR = new Function(
 // and the fresh-URL dead-screen regression hid in exactly that gap
 let opDelay = 0;
 let readDelay = 0;
-// holdAppJs (per page): a promise gating that page's app.js — the
-// body's last script — so the paint before init stands still until
-// a qual has measured it (THE BOOT HOLDS ITS LINE); every other page
-// and every other file passes straight through, exactly as before
-async function bridge(page, holdAppJs) {
+// Cold-load scenes release scripts one at a time to inspect each paint.
+const hold = (until) => (req) => until.then(() => req.continue());
+async function bridge(page, routes) {
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     if (req.url().includes('ipwho.is')) {  // geo fixture: no network
@@ -86,10 +84,8 @@ async function bridge(page, holdAppJs) {
         body: '"wver"' + line });
     }
     if (!req.url().startsWith('https://script.google.com/')) {
-      if (holdAppJs && new URL(req.url()).pathname === '/app.js') {
-        return holdAppJs.then(() => req.continue());
-      }
-      return req.continue();
+      const intercept = routes[new URL(req.url()).pathname];
+      return intercept ? intercept(req) : req.continue();
     }
     const q = req.method() === 'POST'
       ? JSON.parse(req.postData())
@@ -107,7 +103,7 @@ async function bridge(page, holdAppJs) {
   });
 }
 
-async function makePage(browser, viewport, holdAppJs = null) {
+async function makePage(browser, viewport, routes = {}) {
   const context = await browser.createBrowserContext();  // fresh localStorage
   // puppeteer's overridePermissions can't grant clipboard access in
   // headless; CDP can — and it must target this page's own context
@@ -122,7 +118,7 @@ async function makePage(browser, viewport, holdAppJs = null) {
   // the zero-page-errors NET: any uncaught exception in any story
   // flow — even one no assert happens to notice — fails the suite
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  await bridge(page, holdAppJs);
+  await bridge(page, routes);
   return page;
 }
 const pageErrors = [];
@@ -178,6 +174,89 @@ async function bid(page, bidText) {
   process.on('exit', () => { try { server.kill(); } catch (e) {} });
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: true });
   try {
+    // Edit only the caption and withhold app.js. The first visible caption
+    // should show those exact characters, including CSS punctuation.
+    // A copy embedded in the HTML kept showing the previous words.
+    {
+      const edited = 'A & B < C "D" </style> \\ Ω';
+      const copy = fs.readFileSync(path.join(REPO, 'stringles.js'), 'utf8')
+        .replace(/\bneedNameTip\b/g, 'previousNeedNameTip')
+        + '\nconst needNameTip = ' + JSON.stringify(edited) + ';';
+      const page = await makePage(browser, DESKTOP, {
+        '/stringles.js': req => req.respond({ contentType: 'text/javascript', body: copy }),
+        '/app.js': req => req.abort(),
+      });
+      await page.goto(BASE + '/', { waitUntil: 'load' });
+      const cdp = await page.createCDPSession();
+      const { documents, strings } = await cdp.send('DOMSnapshot.captureSnapshot', { computedStyles: [] });
+      ok(documents[0].layout.text.some(i => strings[i] === edited),
+         'a stringles-only edit paints its exact caption before app.js arrives');
+      await page.close();
+    }
+    // Replicata: load pre-nameplate HTML with the current script, or remove
+    // the required heading from the current page. Expectata: stop before
+    // wiring controls and tell the visitor to refresh. Resultata: both
+    // silently used the old name field and let the auction continue.
+    {
+      const old = (rev, file) => execFileSync('git', ['show', rev + ':' + file], { cwd: REPO });
+      const october = 'e639345', december = '5b84883';
+      const oldPage = old(october, 'index.html');
+      const broken = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8')
+        .replace(/<h1 id="nameplate"[^>]*><\/h1>/, '');
+      for (const [label, markup, rev, oldCopy] of [
+        ['old page', oldPage], ['old page and copy', oldPage, october, october],
+        ['previous page with a heading', old(december, 'index.html'), december],
+        ['damaged current page', broken],
+      ]) {
+        let stale, api;
+        const hits = new Set();
+        // The stale page gets today's app. On refresh, unversioned assets
+        // can still come from the browser's cache.
+        const html = req => stale ? req.respond({ contentType: 'text/html', body: markup }) : req.continue();
+        const cached = (file, contentType, initial) => req => {
+          const version = stale ? initial : rev;
+          if (!version || new URL(req.url()).search) return req.continue();
+          hits.add(file);
+          return req.respond({ contentType, body: old(version, file) });
+        };
+        const page = await makePage(browser, PHONE, { '/': html, '/cachemix': html,
+          '/stringles.js': cached('stringles.js', 'text/javascript', oldCopy),
+          '/style.css': cached('style.css', 'text/css', oldCopy), '/app.js': cached('app.js', 'text/javascript'),
+        });
+        page.on('request', req => { if (req.url().startsWith('https://script.google.com/')) api++; });
+        const message = () => page.$eval('#banner-msg', el => el.checkVisibility() && el.innerText);
+        for (const route of ['/', '/cachemix']) {
+          stale = true;
+          api = 0;
+          const url = BASE + route + '?cachequal=1';
+          await page.goto(url, { waitUntil: 'networkidle0' });
+          ok(await message() === STR.staleVersionBanner
+             && await page.$$eval('#banner :is(button, a[href])', els => els.every(el => !el.checkVisibility())),
+             label + ' shows the exact refresh instruction as a plain, persistent notice on ' + route);
+          await page.$eval('#help', el => el.click());
+          ok(!await page.$eval('#help-dlg', el => el.open) && api === 0
+             && await message() === STR.staleVersionBanner,
+             label + ' keeps the notice visible and refuses before wiring controls or contacting the auction');
+          stale = false;
+          hits.clear();
+          await page.reload();
+          await page.click('#help');
+          ok(!hits.has('app.js') && page.url() === url && await page.$eval('#help-dlg', el => el.open)
+             && !await page.$eval('#banner', el => el.checkVisibility()),
+             label + ' recovers on the same URL when the visitor refreshes in the browser');
+          await page.keyboard.press('Escape');
+          if (route === '/') {
+            await page.type('#slug', 'cachemix');
+            await page.click('#namego');
+            await page.waitForFunction(() => location.pathname === '/cachemix');
+          }
+          const names = await page.$$eval('#slug, #nameplate', els =>
+            els.filter(el => el.checkVisibility()).map(el => el.value ?? el.textContent));
+          ok(names.length === 1 && names[0] === 'cachemix', label + ' shows its name once after refresh on ' + route);
+        }
+        await page.close();
+      }
+    }
     /* ================= Story 1: Alice starts an auction ================
        On her phone, Alice hits the bare domain, gets a fresh auction,
        reloads (no dead end!), names the participants on the ledger,
@@ -497,7 +576,8 @@ async function bid(page, bidText) {
        is 23.04px = 1.44x body. The law that stands is the spec's: the
        name outranks every other lettered text in main, the blub's own
        # heading included — now checked at 320 too (story 1's narrow
-       leg), where the clamp bottoms out.] */
+       leg), where the clamp bottoms out.]
+       The 1.5x minimum is restored at its original widths of 390 and 1200px. */
     const nameplateRanks = () => {
       const t = document.getElementById('nameplate');
       if (t === null || !t.checkVisibility()) {
@@ -508,6 +588,8 @@ async function bid(page, bidText) {
       }
       const px = (e) => parseFloat(getComputedStyle(e).fontSize);
       const bad = [];
+      const scale = px(t) / px(document.body);
+      if (innerWidth >= 390 && scale < 1.5) bad.push('nameplate at ' + scale + 'x body size');
       // glyph controls (the coarse 2rem ×, the deck's arcs) are not
       // text: only elements with letters of their own compete
       for (const e of document.querySelectorAll('main *')) {
@@ -2633,17 +2715,30 @@ async function bid(page, bidText) {
           over(rgba(getComputedStyle(e).backgroundColor), acc),
           [255, 255, 255]);
       };
-      const lum = (c) => c.map((v) => {
-        v /= 255;
+      const linear = (byte) => {
+        const v = byte / 255;
         return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-      }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      };
+      const lum = (p, i) => 0.2126 * linear(p[i])
+        + 0.7152 * linear(p[i + 1]) + 0.0722 * linear(p[i + 2]);
+      const contrast = (a, b, i = 0) => {
+        const x = lum(a, i), y = lum(b, i);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+      };
       const on = (ink, el) => {
         const p = paper(el);
-        const [hi, lo] = [lum(over(rgba(ink), p)), lum(p)]
-          .sort((x, y) => y - x);
-        return (hi + 0.05) / (lo + 0.05);
+        return contrast(over(rgba(ink), p), p);
       };
-      return { on };
+      const pixels = async (png) => {
+        const img = new Image();
+        img.src = 'data:image/png;base64,' + png;
+        await img.decode();
+        const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d',
+          { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, img.width, img.height);
+      };
+      return { on, contrast, pixels };
     })();`;
     await fine2.evaluate(INK_JS);
     ok(await fine2.evaluate(() => {
@@ -2907,7 +3002,7 @@ async function bid(page, bidText) {
     {
       let release;
       const appJs = new Promise((r) => { release = r; });
-      const boot = await makePage(browser, PHONE, appJs);
+      const boot = await makePage(browser, PHONE, { '/app.js': hold(appJs) });
       const landed = boot.goto(BASE + '/bootline',
         { waitUntil: 'networkidle0' });
       // [amended for the 2026-12-01 review, dreev-approved round: any
@@ -2920,7 +3015,7 @@ async function bid(page, bidText) {
       // stringles.js has run (so the stylesheet has too: scripts wait
       // on it) and app.js has not: the paint before init
       await boot.waitForFunction(() =>
-        typeof nameStoneTip === 'string', { polling: 50 });
+        typeof nameStoneTip === 'string' && document.getElementById('desc'), { polling: 50 });
       const before = await boot.evaluate(() => ({
         pending: typeof wireUp === 'undefined',
         top: document.getElementById('desc').getBoundingClientRect().top,
@@ -2943,32 +3038,47 @@ async function bid(page, bidText) {
     /* ...AND THE BARE LANDING HOLDS ITS LINE TOO (the 2026-12-02
        decisions, 02-coldload-a, dreev's C: "conditioning on the URL
        seems reasonable here"). Replicata: open the bare landing page,
-       /, on a touch phone with app.js held on the wire exactly as
-       above. Expectata: the cold first paint is already the landing's
+       /, on a touch phone with the copy and app scripts held before
+       execution. Expectata: the cold first paint is already the landing's
        final shape — the description card's top, and the footer's top
        (the page's last block, so anything above it that grows at init
        moves it), each stand where they stay once init has stamped the
        page unnamed (within 1px). Resultata pre-fix: before app.js the
        page could only read as named — no naming card — so init's swap
        dropped the naming card in above the description, pushing the
-       description 131px and the footer 183px down. */
-    {
-      let release;
-      const appJs = new Promise((r) => { release = r; });
-      const cold = await makePage(browser, PHONE, appJs);
-      const landed = cold.goto(BASE + '/', { waitUntil: 'networkidle0' });
+       description 131px and the footer 183px down. A second jump
+       survived at 320–375px: reserving one line for a two-line
+       caption pushed the footer down 19px as the copy arrived. */
+    const landings = [320, 340, 360, 375, PHONE.width].map(width => [width, '/', PHONE.deviceScaleFactor]);
+    // Go Live serves the raw source at either URL. At 375px its footer
+    // moved 19px on / and 151px on /index.html when the scripts arrived.
+    landings.push([375, '/', 1], [375, '/index.html', 1]);
+    for (const [width, route, deviceScaleFactor] of landings) {
+      const copy = Promise.withResolvers(), app = Promise.withResolvers();
+      const cold = await makePage(browser, { ...PHONE, width, deviceScaleFactor }, {
+        '/stringles.js': hold(copy.promise), '/app.js': hold(app.promise),
+      });
+      const landed = cold.goto(BASE + route, { waitUntil: 'networkidle0' });
       landed.catch(() => {});  // the orphan guard above, same reason
-      // stringles.js has run and app.js has not: the paint before init
-      await cold.waitForFunction(() =>
-        typeof nameStoneTip === 'string', { polling: 50 });
+      await cold.waitForSelector('script[src="stringles.js"]');
+      await cold.waitForNetworkIdle({ concurrency: 2, idleTime: 250 });
       const tops = () => ({
-        pending: typeof wireUp === 'undefined',
-        desc: document.getElementById('desc').getBoundingClientRect().top,
-        footer: document.querySelector('footer').getBoundingClientRect()
-          .top,
+        painted: performance.getEntriesByName('first-contentful-paint').length > 0,
+        copy: typeof nameStoneTip !== 'undefined', app: typeof wireUp !== 'undefined',
+        caption: document.getElementById('reveal') &&
+          getComputedStyle(document.getElementById('reveal'), '::after').content,
+        tip: document.getElementById('reveal')?.dataset.tip,
+        desc: document.getElementById('desc')?.getBoundingClientRect().top,
+        footer: document.querySelector('footer')?.getBoundingClientRect().top,
       });
       const before = await cold.evaluate(tops);
-      release();
+      copy.resolve();
+      await cold.waitForFunction(() => typeof nameStoneTip === 'string'
+        && document.querySelector('footer')
+        && performance.getEntriesByName('first-contentful-paint').length);
+      await cold.evaluate(() => document.fonts.ready);
+      const between = await cold.evaluate(tops);
+      app.resolve();
       await landed;
       // init's landing leg runs whole in app.js's own turn (no await
       // on it): the page stamped unnamed, the caret in the name field
@@ -2977,14 +3087,17 @@ async function bid(page, bidText) {
         && document.body.classList.contains('unnamed')
         && document.activeElement === document.getElementById('slug'));
       const after = await cold.evaluate(tops);
-      const seen = JSON.stringify({ before, after });
-      ok(before.pending && Math.abs(after.desc - before.desc) < 1,
-         "the bare landing's first paint holds its line: the description"
-         + ' stands where it stays once init stamps the page unnamed ('
-         + seen + ')');
-      ok(Math.abs(after.footer - before.footer) < 1,
-         "...and so does everything under it: the bare landing's footer"
-         + ' stands where it stays once init has run (' + seen + ')');
+      const seen = JSON.stringify({ width, route, deviceScaleFactor, before, between, after });
+      ok(after.tip === await cold.evaluate(() => needNameTip),
+         'the landing tooltip comes from its canonical words in stringles.js: ' + seen);
+      ok(!before.copy && !before.app && between.copy && !between.app && after.app,
+         'observed the landing before scripts, between copy and app, and after init: ' + seen);
+      for (const paint of [before, between].filter(frame => frame.painted)) {
+        ok(Math.abs(after.desc - paint.desc) < 1 && Math.abs(after.footer - paint.footer) < 1,
+           'the description and footer stand where init leaves them at each paint: ' + seen);
+        ok(after.tip && paint.caption === JSON.stringify(after.tip),
+           'the landing shows the gray reason at each paint: ' + seen);
+      }
       await cold.close();
     }
     /* ===== EVERY FIELD RING SITS OUTSIDE ITS BORDER (the 2026-12-02
@@ -3380,6 +3493,70 @@ async function bid(page, bidText) {
        + ' words red-deleted, his green-inserted in VS Code inks,'
        + ' inner marks lit, his draft red below — her words standing');
     await shoot(cle, 'story-editwar-popup');
+    // Hover each choice after the dialog opens. Even opacity and filters
+    // affect what can be read, so measure the painted label area. The old
+    // CSS parser accepted an invisible label and rejected an equivalent
+    // ancestor-qualified selector.
+    // Replicata: give the label one visible letter and the rest the
+    // button's background color. Expectata: the hover qual fails.
+    // Resultata: the single strongest pixel passed the entire label.
+    const choices = await cle.$$eval('.war-btns button', (bs) => bs.map((b) => b.id));
+    ok(choices.includes('war-mine') && choices.includes('war-keep'),
+       'the hover contrast check covers both edit-war choices');
+    await cle.evaluate(INK_JS);
+    for (const theme of ['dark', 'light']) {
+      await cle.emulateMediaFeatures(
+        [{ name: 'prefers-color-scheme', value: theme }]);
+      for (const id of choices) {
+        const button = await cle.$('#' + id);
+        await button.hover();
+        const { clip, letters } = await button.evaluate((b) => {
+          const rect = b.getBoundingClientRect();
+          const x = Math.floor(rect.left + scrollX), y = Math.floor(rect.top + scrollY);
+          // Render larger so even narrow strokes have solid interior pixels.
+          const clip = { x, y, width: Math.ceil(rect.right + scrollX) - x,
+            height: Math.ceil(rect.bottom + scrollY) - y, scale: 3 };
+          const letters = [];
+          const range = document.createRange();
+          const nodes = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+          while (nodes.nextNode()) {
+            const node = nodes.currentNode;
+            for (const match of node.data.matchAll(/\S/gu)) {
+              range.setStart(node, match.index);
+              range.setEnd(node, match.index + match[0].length);
+              const r = range.getBoundingClientRect();
+              letters.push({ left: r.left + scrollX - x, right: r.right + scrollX - x,
+                top: r.top + scrollY - y, bottom: r.bottom + scrollY - y });
+            }
+          }
+          return { clip, letters };
+        });
+        const shot = () => cle.screenshot({ clip, encoding: 'base64' });
+        const printed = await shot();
+        // Sample the paper at the same pixels. Transparent glyph fill
+        // preserves the button's layout, hover, border and background.
+        await button.evaluate((b) => { b.style.webkitTextFillColor = 'transparent'; });
+        const paper = await shot();
+        await button.evaluate((b) => { b.style.removeProperty('-webkit-text-fill-color'); });
+        const ratio = await cle.evaluate(async (ink, blank, clip, letters) => {
+          const [glyphs, paper] = await Promise.all([__ink.pixels(ink), __ink.pixels(blank)]);
+          const scale = glyphs.width / clip.width;
+          const ratios = letters.map(({ left, right, top, bottom }) => {
+            let strongest = 1; // antialiasing blends the edges into the paper
+            for (let y = Math.ceil(top * scale); y < Math.floor(bottom * scale); y++) {
+              for (let x = Math.ceil(left * scale); x < Math.floor(right * scale); x++) {
+                const i = 4 * (y * glyphs.width + x);
+                strongest = Math.max(strongest, __ink.contrast(glyphs.data, paper.data, i));
+              }
+            }
+            return strongest;
+          });
+          return Math.min(...ratios);
+        }, printed, paper, clip, letters);
+        ok(letters.length && ratio >= 4.5, theme + ' hovered #' + id + ' label has 4.5:1'
+           + ' contrast on its button (faintest letter ' + ratio.toFixed(2) + ':1)');
+      }
+    }
     // the popup keeps its own house: buttons disjoint with daylight,
     // everything inside the dialog, the dialog inside the viewport
     // (the layout auditor skips dialog innards, so this is its
@@ -3594,6 +3771,7 @@ async function bid(page, bidText) {
     await wall.evaluate(() => document.activeElement.blur());
     await wall.waitForFunction(() =>
       document.getElementById('tip').hidden);
+    await wall.evaluate(INK_JS);
     const seen = {};
     for (const theme of ['dark', 'light']) {
       await wall.emulateMediaFeatures(
@@ -3633,18 +3811,7 @@ async function bid(page, bidText) {
       // decoded back to pixels in the page, so the verdict is the
       // pixels, never the encoder's bytes
       const changed = await wall.evaluate(async (a, b) => {
-        const pixels = async (png) => {
-          const img = new Image();
-          img.src = 'data:image/png;base64,' + png;
-          await img.decode();
-          const pen = document.createElement('canvas');
-          pen.width = img.naturalWidth;
-          pen.height = img.naturalHeight;
-          const g = pen.getContext('2d', { willReadFrequently: true });
-          g.drawImage(img, 0, 0);
-          return g.getImageData(0, 0, pen.width, pen.height).data;
-        };
-        const [p, q] = [await pixels(a), await pixels(b)];
+        const [{ data: p }, { data: q }] = await Promise.all([__ink.pixels(a), __ink.pixels(b)]);
         let n = 0;
         for (let i = 0; i < p.length; i += 4) {
           if (p[i] !== q[i] || p[i + 1] !== q[i + 1]
@@ -4041,6 +4208,14 @@ async function bid(page, bidText) {
     const eric = await makePage(browser, DESKTOP);
     await eric.goto(BASE + '/quillst', { waitUntil: 'networkidle0' });
     await eric.waitForSelector('.tile[data-snym="dalia"]');
+    // An empty description prints the textarea's invitation on the pencil.
+    // A reader used to hear only the version and the rival editors' names.
+    const pencilAX = async () => eric.accessibility.snapshot({
+      root: await eric.$('#desctoggle'),
+    });
+    const invitation = await eric.$eval('#descedit', (e) => e.placeholder);
+    const virginTip = await eric.evaluate(() => descVerTip(0));
+    const restingPencil = await pencilAX();
     // keyboard-open the editor (e.detail 0 keeps focus on the
     // pencil): the mode flip display:none's the pencil while it
     // still holds focus, and the parked tip must go SILENT — not
@@ -4060,6 +4235,14 @@ async function bid(page, bidText) {
          === await eric.evaluate(() =>
               descVerTip(0) + ' ' + editingBy('dalia')),
        "eric's pencil tip names dalia the moment her editor opens");
+    const busyPencil = await pencilAX();
+    ok(restingPencil.name === invitation && busyPencil.name === invitation
+       && restingPencil.description === virginTip
+       && busyPencil.description
+         === await eric.$eval('#desctoggle', (e) => e.dataset.tip),
+       'the empty description button keeps its printed invitation as its'
+       + ' name and describes its version and any rival editor '
+       + JSON.stringify({ restingPencil, busyPencil }));
     ok(await eric.$eval('.desctoggle svg',
          (e) => getComputedStyle(e).animationName) === 'scribble',
        'the busy pencil rocks: the scribble animation is live');
@@ -4097,6 +4280,24 @@ async function bid(page, bidText) {
          === await eric.evaluate(() => descVerTip(0)),
        "dalia's DISCARD rests eric's pencil, the tip back to the"
        + ' bare version');
+    // Discard a nonempty preview into an empty record, then save real
+    // words and return to the icon-only button.
+    await eric.click('#desctoggle');
+    await eric.type('#descedit', 'unsaved words');
+    await eric.click('#descdiscard');
+    const discardedPencil = await pencilAX();
+    ok(discardedPencil.name === invitation
+       && discardedPencil.description === virginTip,
+       'discarding a nonempty draft restores the accessible invitation: '
+       + JSON.stringify(discardedPencil));
+    await eric.click('#desctoggle');
+    await eric.type('#descedit', 'standing rules');
+    await eric.click('#descgo');
+    const filledPencil = await pencilAX();
+    ok(filledPencil.name === await eric.evaluate(() => descVerTip(1))
+       && !filledPencil.description,
+       'the icon-only pencil uses the version tip as its name once: '
+       + JSON.stringify(filledPencil));
 
     /* ============ STILL UNDER REDUCE MOTION (the 2026-12-02
        decisions, 04-motion-c1 and c2, dreev: "half speed for people
@@ -5099,6 +5300,45 @@ async function bid(page, bidText) {
        + ' pill — and the caption leaves with the gray: none armed,'
        + ' none closed: ' + JSON.stringify({ waiting, armed, closed }));
     await why.close();
+
+    /* Replicata: wait for a roster of long names on a phone. Expectata:
+       every line of the reason fits inside the button's curved border.
+       Resultata: the rectangular scrollWidth still passed while the
+       dashed border crossed the first and last names. Use Chrome's
+       actual text boxes and its own rounded padding-box hit test. */
+    const rolls = [
+      [320, Array.from({ length: 8 }, (_, i) => 'abcdefghijklmnoabc' + (10 + i))],
+      [375, ('katherine bradley william theodore brian madeline sophia cheryl '
+        + 'benjamin stephanie dreev alexander zachary nicholas anna natalie sarah '
+        + 'charlotte duncan alexandra max').split(' ')],
+    ];
+    for (const [width, names] of rolls) {
+      const slug = 'waitroll' + width;
+      for (const snym of names) {
+        gas.handle({ action: 'add', slug, snym, usid: 'usid-roll-' + snym });
+      }
+      const page = await makePage(browser, { ...PHONE, width });
+      await page.goto(BASE + '/' + slug, { waitUntil: 'networkidle0' });
+      const button = await page.waitForSelector('#reveal[data-tip]');
+      await button.scrollIntoView();
+      const tip = await button.evaluate((b) => b.dataset.tip);
+      const cdp = await page.createCDPSession();
+      const { documents, strings } = await cdp.send('DOMSnapshot.captureSnapshot',
+        { computedStyles: [] });
+      const { layout, textBoxes } = documents[0];
+      const textNode = layout.text.indexOf(strings.indexOf(tip));
+      const lines = textBoxes.bounds.filter((_, i) => textBoxes.layoutIndex[i] === textNode);
+      const outside = await button.evaluate((b, boxes) => {
+        b.style.clipPath = 'padding-box';
+        return boxes.filter(([x, y, w, h]) =>
+          [x + 1, x + w - 1].some((xx) => [y + 1, y + h - 1].some((yy) =>
+            !b.contains(document.elementFromPoint(xx - scrollX, yy - scrollY)))));
+      }, lines);
+      ok(names.every((s) => tip.includes(s)) && lines.length > 1 && outside.length === 0,
+         'at ' + width + 'px every line of a wrapped waiting list stays inside its'
+         + ' border (' + lines.length + ' lines, outside: ' + JSON.stringify(outside) + ')');
+      await page.close();
+    }
 
     /* ===== THE GRAY REVEAL! IS CALLED WHAT IT SAYS (the 2026-12-02
        decisions, 07-principle-c, dreev's yes to label in name, WCAG

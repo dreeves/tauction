@@ -929,10 +929,16 @@ function syncPencil() {
     return seat !== undefined ? seat.snym
       : someoneOn(withAkas(e.anym || mysteryDevice, e.akas));
   });
-  setTip($('desctoggle'), descVerTip(v)
+  const pencil = $('desctoggle');
+  const tip = descVerTip(v)
     + (names.length === 0 ? ''
        : ' ' + (names.length === 1 ? editingBy(names[0])
-                                   : editingByMany(names))));
+                                   : editingByMany(names)));
+  // The empty pane prints the invitation as its pencil's label.
+  const empty = $('descview').matches(':empty');
+  pencil.dataset.tip = tip;
+  pencil.setAttribute('aria-label', empty ? pencil.dataset.hint : tip);
+  pencil.setAttribute('aria-description', empty ? tip : '');
 }
 
 /* The editing-presence heartbeat (dreev 2026-07-31): while THIS
@@ -1146,12 +1152,12 @@ function discardDesc() {
   const rec = state;
   edit.value = rec.blub;
   edit.defaultValue = rec.blub;
-  setBlubBase(rec.bver);
   edit.classList.remove('error');
   $('desc').classList.add('viewing');
   const view = $('descview');
   view.dataset.md = rec.blub;
   view.innerHTML = mdRender(rec.blub);
+  setBlubBase(rec.bver);
   syncHot(edit);
   syncEditBeats();
 }
@@ -1228,7 +1234,6 @@ function commitDesc() {
     // click (base+1, minted under the same lock that serializes
     // saves), so the pencil says it now and the settle merely
     // confirms (dreev: "what happened to optimistic writes?")
-    setBlubBase(sentBase + 1);
     edit.classList.remove('error');
     // paint the draft NOW — rendering is pure client work; the write
     // settles in the background. If its CAS bounces, the recovery
@@ -1236,6 +1241,7 @@ function commitDesc() {
     const view = $('descview');
     view.dataset.md = draft;
     view.innerHTML = mdRender(draft);
+    setBlubBase(sentBase + 1);
     flashCommit($('desc'));  // the card glows: your words are away
   }
   $('desc').classList.add('viewing');  // the editor closes on SAVE,
@@ -3178,6 +3184,19 @@ function wireUp() {
 }
 
 async function init() {
+  if (!document.querySelector('script[src="app.js?nameplate"]') ||
+      !document.querySelector('h1#nameplate.nameplate')) {
+    $('banner').setAttribute('role', 'alert');
+    $('banner-x').hidden = true;
+    document.querySelectorAll('main > :not(#banner)').forEach(e => { e.inert = true; });
+    // Historic stringles predates these words. A module has its own scope
+    // so the old classic script's const declarations can stay in place.
+    if (!globalThis.staleVersionBanner) {
+      await import('./stringles.js?nameplate');
+    }
+    banner(globalThis.staleVersionBanner);
+    return;
+  }
   wireUp();
   // the chronicle's first line: which build (dreev hand-bumps the
   // footer version) — question zero of any console session

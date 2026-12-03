@@ -99,7 +99,7 @@ function ok(cond, label) {
   // would die silently on EADDRINUSE and we'd interrogate a zombie
   // (it happened: a crashed run's leftover served pre-fix bytes)
   try {
-    await fetch(BASE + '/');
+    await fetch(BASE + '/', { method: 'HEAD' });
     console.error('FAIL: port ' + PORT + ' is already serving —'
       + ' kill the stale server (lsof -i :' + PORT + ') and rerun');
     process.exit(1);
@@ -113,17 +113,24 @@ function ok(cond, label) {
   try {
     let up = false;
     for (let i = 0; i < 50 && !up; i++) {
-      try { await fetch(BASE + '/'); up = true; }
+      try { await fetch(BASE + '/', { method: 'HEAD' }); up = true; }
       catch { await new Promise((r) => setTimeout(r, 100)); }
     }
     ok(up, 'serve.py came up on port ' + PORT);
 
-    let r = await fetch(BASE + '/');
-    ok(r.status === 200, 'GET / is 200');
-    ok((await r.text()).includes('id="slug"'), 'GET / serves the app');
+    const index = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+    for (const url of ['/', '/index.html']) {
+      const r = await fetch(BASE + url);
+      ok(r.status === 200 && (await r.text()) === index, 'GET ' + url + ' serves index.html');
+    }
 
-    r = await fetch(BASE + '/style.css');
+    let r = await fetch(BASE + '/style.css');
     ok(r.status === 200, 'real files still served');
+    // Replicata: GET the stylesheet and continue after checking its headers.
+    // Expectata: the file arrives in full. Resultata: an unread body could
+    // stall undici's parser until the dev server closed the connection.
+    ok(await r.text() === fs.readFileSync(path.join(REPO, 'style.css'), 'utf8'),
+       'GET /style.css serves the complete source stylesheet');
     ok(r.headers.get('cache-control') === 'no-store',
        'a dev server never lies about freshness: no-store on every'
        + " response (Chrome's heuristic caching served dreev"
@@ -131,7 +138,7 @@ function ok(cond, label) {
 
     r = await fetch(BASE + '/tau');
     ok(r.status === 404, 'GET /tau is 404 (same status as GitHub Pages)');
-    ok((await r.text()) === fs.readFileSync(path.join(REPO, 'index.html'), 'utf8'),
+    ok((await r.text()) === index,
        'GET /tau serves index.html verbatim — the miss IS the app, with'
        + ' no mirror in between to fall out of date');
 

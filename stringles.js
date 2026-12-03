@@ -14,6 +14,9 @@
 // cluttering the UI with a second tip. Alea iacta est.
 const nameStoneTip = `Name of this auction; also its URL`;
 
+// Available to a cached page even when it must load this file as a module.
+globalThis.staleVersionBanner = 'Oops, you seem to have a stale version of this app. Try refreshing.';
+
 // The star radio's tooltips: yours, locked yours, someone else's
 // (with their self-reported anym), too-late, and claimable.
 // "You" carries YOUR anym the same way "someone" carries theirs
