@@ -63,7 +63,11 @@ const STR = new Function(
 // and the fresh-URL dead-screen regression hid in exactly that gap
 let opDelay = 0;
 let readDelay = 0;
-async function bridge(page) {
+// holdAppJs (per page): a promise gating that page's app.js — the
+// body's last script — so the paint before init stands still until
+// a qual has measured it (THE BOOT HOLDS ITS LINE); every other page
+// and every other file passes straight through, exactly as before
+async function bridge(page, holdAppJs) {
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     if (req.url().includes('ipwho.is')) {  // geo fixture: no network
@@ -80,7 +84,12 @@ async function bridge(page) {
         headers: { 'access-control-allow-origin': '*' },
         body: '"wver"' + line });
     }
-    if (!req.url().startsWith('https://script.google.com/')) return req.continue();
+    if (!req.url().startsWith('https://script.google.com/')) {
+      if (holdAppJs && new URL(req.url()).pathname === '/app.js') {
+        return holdAppJs.then(() => req.continue());
+      }
+      return req.continue();
+    }
     const q = req.method() === 'POST'
       ? JSON.parse(req.postData())
       : Object.fromEntries(new URL(req.url()).searchParams);
@@ -97,7 +106,7 @@ async function bridge(page) {
   });
 }
 
-async function makePage(browser, viewport) {
+async function makePage(browser, viewport, holdAppJs = null) {
   const context = await browser.createBrowserContext();  // fresh localStorage
   // puppeteer's overridePermissions can't grant clipboard access in
   // headless; CDP can — and it must target this page's own context
@@ -112,7 +121,7 @@ async function makePage(browser, viewport) {
   // the zero-page-errors NET: any uncaught exception in any story
   // flow — even one no assert happens to notice — fails the suite
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  await bridge(page);
+  await bridge(page, holdAppJs);
   return page;
 }
 const pageErrors = [];
@@ -233,6 +242,21 @@ async function bid(page, bidText) {
     const slug = 'brunch';
     ok((await alice.$$('#status .tile:not(.addrow)')).length === 0,
        'no roster yet: the ledger is just the + row');
+    /* A FENCE (the 2026-12-01 designer round, item R). Replicata: a
+       named auction with nobody on it, then its first adds.
+       Expectata: the virgin ledger's + row sits exactly where the
+       first row will land, measured down from the head rule, so the
+       first add never nudges the rhythm. The hazard it fences: an
+       empty #tiles renders nothing, so a gap kept as the + row's own
+       margin-top collapses into the head rule's margin on a virgin
+       ledger — the two cases agree only while the two gaps happen to
+       be equal (both 0.4rem until the round moved the + row's gap
+       onto #tiles' own margin). Here the virgin half; the first row
+       is measured once the roster lands below. */
+    const virginPlus = await alice.evaluate(() =>
+      document.querySelector('#status .addrow').getBoundingClientRect().top
+      - document.querySelector('#status .thead').getBoundingClientRect()
+          .bottom);
     // the description block: RESTS RENDERED with its pencil (README
     // blub spec item 1, 2026-07-29 — reversing the edit-at-rest
     // arrival for blank anyms); the pencil opens the editing mode
@@ -248,6 +272,29 @@ async function bid(page, bidText) {
              .checkVisibility({ visibilityProperty: true });
     }), 'the description rests RENDERED, pencil standing: the way in'
        + ' is one click, blank blub or not');
+    /* Replicata (the 2026-12-01 designer round): a fresh auction on
+       a touch phone, nothing described yet. Expectata: the empty
+       state's invitation ("Describe this auction...") starts where
+       the prose will land — its own card's text rail — and wears
+       the 44px thumb law every other coarse control wears.
+       Resultata: the empty-state rule zeroes the pencil's padding,
+       but the coarse block's hit-box hand-back (margin -0.7rem
+       -1rem) survives it, so the words hung 16px left of the rail
+       in a 24px-tall target. */
+    ok(await alice.evaluate(() => {
+      const hint = document.getElementById('desctoggle');
+      const cs = getComputedStyle(hint);
+      const inkLeft = hint.getBoundingClientRect().left
+        + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      const rail = document.getElementById('descview')
+        .getBoundingClientRect().left;
+      return Math.abs(inkLeft - rail) < 1;
+    }), "the empty blub's invitation sits on its card's text rail,"
+       + ' where the prose will land');
+    ok(await alice.evaluate(() =>
+         document.getElementById('desctoggle').getBoundingClientRect()
+           .height >= 43.5),
+       "...in a 44px thumb target, the coarse pointer's law");
     await alice.click('#desctoggle');
     ok(await alice.evaluate(() => {
       const t = document.getElementById('descedit');
@@ -295,7 +342,11 @@ async function bid(page, bidText) {
     }), 'phone editing mode stacks: source above, rendered preview'
        + ' below, flush left (spec item 4)');
     await shoot(alice, 'story1-blub-editing-phone');
-    await alice.click('#slug');  // clicking away...
+    await alice.click('#nameplate');  // clicking away... (on the name
+        // itself, dreev's 07-18 glitch click) [amended for the
+        // 2026-12-01 designer round, item T, dreev-approved: was
+        // #slug, whose naming card retires once the page is named;
+        // the name stands as the nameplate, still not a field]
     await new Promise((r) => setTimeout(r, 150));
     ok(await alice.evaluate(() =>
       document.getElementById('descedit').value
@@ -325,13 +376,63 @@ async function bid(page, bidText) {
        + ' own (option A)');
     // ...but it does wear the away-tint, held until the settle (the
     // wait rides out the tint's own 0.45s fade-in, safely inside the
-    // 900ms flight)
+    // 900ms flight) [amended for the 2026-12-01 designer round, item
+    // D, dreev-approved: the tint is judged against the card's own
+    // resting paper — the ledger card's, since the blub rests in a
+    // card of its own; against transparent it passed before any tint
+    // existed]
     await alice.waitForFunction(() =>
       document.getElementById('desc').classList.contains('committed')
       && getComputedStyle(document.getElementById('desc'))
-           .backgroundColor !== 'rgba(0, 0, 0, 0)', { timeout: 800 });
+           .backgroundColor !== getComputedStyle(
+             document.getElementById('status')).backgroundColor,
+      { timeout: 800 });
     ok(true, 'the in-flight save holds the commit tint: yours is'
        + ' away, not yet confirmed');
+    /* Replicata (the 2026-12-01 designer round, item D): SAVE a blub
+       over a slow wire and look at its card while the words are
+       away. Expectata: the away-tint is a SOLID wash on the card's
+       own paper, start to finish — the blub rests in a papered card
+       now, and a see-through tint would let the page's dot grid show
+       through the card for the whole flight. Resultata: the card
+       took the fields' --shimmer straight, a 22%-alpha green that
+       REPLACES the card's background, so mid-save the card turned
+       78% transparent. Sampled across the flight (the tint fades
+       in), each sample read back through a canvas, which speaks
+       every serialization the cascade produces — rgb(), color(),
+       and oklab() mid-transition. */
+    const awayTint = await alice.evaluate(async () => {
+      const desc = document.getElementById('desc');
+      const pen = document.createElement('canvas')
+        .getContext('2d', { willReadFrequently: true });
+      const rgba = (c) => {
+        pen.fillStyle = '#010203';  // a sentinel: a color the canvas
+        pen.fillStyle = c;          // cannot read leaves it standing
+        if (pen.fillStyle === '#010203') {
+          throw new Error('the canvas cannot read ' + c);
+        }
+        pen.clearRect(0, 0, 1, 1);
+        pen.fillRect(0, 0, 1, 1);
+        return [...pen.getImageData(0, 0, 1, 1).data];
+      };
+      const paper = rgba(getComputedStyle(
+        document.getElementById('status')).backgroundColor);
+      const seen = [];
+      const t0 = performance.now();
+      while (desc.classList.contains('committed')
+             && performance.now() - t0 < 600) {
+        seen.push(rgba(getComputedStyle(desc).backgroundColor));
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      return { alphas: seen.map((c) => c[3]),
+               tinted: seen.some((c) =>
+                 [0, 1, 2].some((i) => Math.abs(c[i] - paper[i]) >= 8)) };
+    });
+    ok(awayTint.alphas.length > 0
+       && awayTint.alphas.every((a) => a === 255) && awayTint.tinted,
+       'the in-flight tint is OPAQUE on the blub card: a solid wash'
+       + " over the card's own paper, never a see-through one — "
+       + JSON.stringify(awayTint));
     opDelay = 0;
     await alice.waitForFunction(() =>
       document.querySelector('#descview h1'));
@@ -354,30 +455,162 @@ async function bid(page, bidText) {
        + ' invitation shed');
     // the commit tint (your words are away) cleared at the settle
     // above; the resting look this pin is about is what remains
-    await alice.waitForFunction(() => {
-      const box = getComputedStyle(document.getElementById('desc'));
-      return box.backgroundColor === 'rgba(0, 0, 0, 0)';
-    });
+    // [amended for the 2026-12-01 designer round, item D, dreev-
+    // approved: was "boxless and untinted" — transparent paper and
+    // border; the blub rests in a card of its own now, so untinted
+    // means the ledger card's own paper, and its outline the ledger
+    // card's ink]
+    await alice.waitForFunction(() =>
+      getComputedStyle(document.getElementById('desc')).backgroundColor
+        === getComputedStyle(document.getElementById('status'))
+              .backgroundColor);
     ok(await alice.evaluate(() => {
       const box = getComputedStyle(document.getElementById('desc'));
-      return box.borderTopColor === 'rgba(0, 0, 0, 0)'
-        && box.backgroundColor === 'rgba(0, 0, 0, 0)'
+      const card = getComputedStyle(document.getElementById('status'));
+      return box.borderTopColor === card.borderTopColor
+        && box.backgroundColor === card.backgroundColor
         && !document.getElementById('desc').classList
              .contains('committed');
-    }), 'and the settled blub rests boxless and untinted: prose on'
-       + ' the page, not a field — the box itself says "editable'
-       + ' here" (dreev)');
+    }), 'and the settled blub rests untinted in its own card, the'
+       + " ledger card's twin in paper and ink outline — the source"
+       + ' field\'s box still says "editable here" (dreev)');
 
     await alice.reload({ waitUntil: 'networkidle0' });
     await alice.waitForSelector('#tiles');
     ok(await alice.evaluate(() => location.pathname.slice(1)) === slug,
        'reload before doing anything: same auction, no 404 dead end');
+    /* ===== THE NAMEPLATE (item T, the 2026-12-01 designer round,
+       dreev-approved, the h1 variant). Replicata: a named auction
+       whose blub opens with its own "# Rules" heading. Expectata: the
+       page's name is its biggest lettered text — above the blub's h1
+       and every other lettered element in main — its ink starts on
+       the cards' text rail, the line the blub's prose and the ledger
+       start on, and its box hugs that ink (the tip zone is the name,
+       not the whole line). Resultata pre-fix: no nameplate — the name
+       sat in a disabled input at body size (16px), 11.6px right of
+       that rail, and the user's 18.4px "# Rules" outranked the page's
+       own subject.
+       [amended for the 2026-12-01 review, dreev-approved round: the
+       rank law dropped its "at least 1.5x body" leg — never in the
+       spec, and false at 320px under the approved clamp, whose floor
+       is 23.04px = 1.44x body. The law that stands is the spec's: the
+       name outranks every other lettered text in main, the blub's own
+       # heading included — now checked at 320 too (story 1's narrow
+       leg), where the clamp bottoms out.] */
+    const nameplateRanks = () => {
+      const t = document.getElementById('nameplate');
+      if (t === null || !t.checkVisibility()) {
+        return ['no visible #nameplate'];
+      }
+      if (document.querySelector('#descview h1') === null) {
+        return ["the fixture's blub lost its # heading"];
+      }
+      const px = (e) => parseFloat(getComputedStyle(e).fontSize);
+      const bad = [];
+      // glyph controls (the coarse 2rem ×, the deck's arcs) are not
+      // text: only elements with letters of their own compete
+      for (const e of document.querySelectorAll('main *')) {
+        if (e === t || !e.checkVisibility()) continue;
+        const lettered = [...e.childNodes].some((n) =>
+          n.nodeType === 3 && /[a-zA-Z]/.test(n.textContent));
+        if (lettered && px(e) >= px(t)) {
+          bad.push(e.tagName + '.' + e.className + ' at ' + px(e) + 'px');
+        }
+      }
+      return bad;
+    };
+    const nameplateRail = () => {
+      const t = document.getElementById('nameplate');
+      if (t === null || !t.checkVisibility()) {
+        return 'no visible #nameplate';
+      }
+      const textLeft = (e) => {
+        const r = document.createRange();
+        r.selectNode(e.firstChild);
+        return r.getBoundingClientRect().left;
+      };
+      const s = document.getElementById('status');
+      const cs = getComputedStyle(s);
+      const rails = [textLeft(document.querySelector('#descview h1')),
+        s.getBoundingClientRect().left + parseFloat(cs.borderLeftWidth)
+          + parseFloat(cs.paddingLeft)];
+      return rails.every((x) => Math.abs(textLeft(t) - x) < 1)
+        || 'nameplate at ' + textLeft(t) + ', rails at ' + rails.join(', ');
+    };
+    // the nameplate's box against its own ink: the hover/tap zone that
+    // summons its tip is the name itself, never the empty rest of the
+    // line
+    const nameplateHug = () => {
+      const t = document.getElementById('nameplate');
+      if (t === null || !t.checkVisibility()) {
+        return 'no visible #nameplate';
+      }
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      const ink = r.getBoundingClientRect().width;
+      const box = t.getBoundingClientRect().width;
+      return Math.abs(box - ink) < 1
+        || 'nameplate box ' + box + 'px around ' + ink + 'px of ink';
+    };
+    await alice.waitForSelector('#descview h1');
+    {
+      const bad = await alice.evaluate(nameplateRanks);
+      // [amended for the 2026-12-01 review, dreev-approved round: the
+      // label lost ">= 1.5x body" with the helper's dropped leg]
+      ok(bad.length === 0, "on a phone the page's name is its biggest"
+         + " lettered text, over the blub's own # heading: "
+         + bad.join('; '));
+      const rail = await alice.evaluate(nameplateRail);
+      ok(rail === true, "on a phone the nameplate's ink starts on the"
+         + " cards' text rail: " + rail);
+      const hug = await alice.evaluate(nameplateHug);
+      ok(hug === true, "on a phone the nameplate's box hugs its ink,"
+         + ' so its tip zone is the name, not the line: ' + hug);
+    }
+    /* ...and the naming card's words leave with it (dreev dropped the
+       "AUCTION" eyebrow, 2026-12-01). Replicata: the same named page.
+       Expectata: no chrome reads as the naming label — the word
+       DERIVED from the label itself, never hardcoded; user words (the
+       name, the blub, the ledger) may say anything. Resultata
+       pre-fix: the label stood visible over the committed name. */
+    const eyebrows = await alice.evaluate(() => {
+      const word = document.querySelector('label[for="slug"]')
+        .textContent.trim().toLowerCase();
+      const says = [...document.querySelectorAll('main *')]
+        .filter((e) => e.checkVisibility()
+          && !e.closest('#nameplate, #descview, #tiles')
+          && [...e.childNodes].some((n) => n.nodeType === 3
+               && n.textContent.trim().toLowerCase() === word))
+        .map((e) => e.tagName + '#' + e.id + '.' + e.className);
+      const t = document.getElementById('nameplate');
+      for (const pseudo of t === null ? [] : ['::before', '::after']) {
+        if (getComputedStyle(t, pseudo).content.toLowerCase()
+              .includes(word)) says.push('#nameplate' + pseudo);
+      }
+      return says;
+    });
+    ok(eyebrows.length === 0,
+       'a named page wears no eyebrow: nothing outside user words reads'
+       + ' as the naming label once the name stands as the nameplate — '
+       + JSON.stringify(eyebrows));
 
     await addName(alice, 'alice');
     await addName(alice, 'bob');
     await alice.waitForFunction(() =>
       document.querySelectorAll('#tiles .tile').length === 2);
     ok(true, 'named rows appear as the roster is typed');
+    // the fence's second half (item R, above): the first row lands
+    // where the virgin + row sat
+    {
+      const firstRow = await alice.evaluate(() =>
+        document.querySelector('#tiles .tile').getBoundingClientRect().top
+        - document.querySelector('#status .thead').getBoundingClientRect()
+            .bottom);
+      ok(Math.abs(firstRow - virginPlus) < 0.5, "a virgin ledger's +"
+         + ' row sits exactly where its first row lands, measured from'
+         + ' the head rule (+ row ' + virginPlus + 'px, first row '
+         + firstRow + 'px)');
+    }
     ok(await alice.evaluate(() =>
       getComputedStyle(document.querySelector(
         '#tiles .tile:not(.has-bid):not(.mine) .tile-name'))
@@ -565,12 +798,23 @@ async function bid(page, bidText) {
     // each ledger line is a FIELD and a CARD, the line itself
     // borderless; flex-start (not stretch) so a wrapped bid grows its
     // own card while the one-line field holds its height
+    // [amended for the 2026-12-02 decisions, dreev-approved: the
+    // flex-start leg compares against THIS browser's own spelling of
+    // align-items: flex-start, read off a probe (the --err-fg probe's
+    // idiom above), because Chrome 158 serializes it 'flow-start' — the
+    // same accepted CSS, so the qual accepts exactly the stylesheets it
+    // accepted before; was the literal 'flex-start']
     ok(await alice.evaluate(() => {
       const t = document.querySelector('#tiles .tile');
       const name = getComputedStyle(t.querySelector('.tile-name'));
       const bid = getComputedStyle(t.querySelector('.tile-bid'));
+      const probe = document.createElement('div');
+      probe.style.alignItems = 'flex-start';
+      document.body.append(probe);
+      const flexStart = getComputedStyle(probe).alignItems;
+      probe.remove();
       return getComputedStyle(t).borderBottomWidth === '0px'
-        && getComputedStyle(t).alignItems === 'flex-start'
+        && getComputedStyle(t).alignItems === flexStart
         && name.borderTopWidth === '2px' && bid.borderTopWidth === '0px';
     }), 'a field for the person, a card for the bid, and a tall bid'
        + ' cannot inflate its neighbor');
@@ -813,13 +1057,23 @@ async function bid(page, bidText) {
        === 'three tacos', 'identity and bid survive reload');
 
     // phone ergonomics: every tooltip in the app fits on screen, nothing
-    // scrolls sideways
+    // scrolls sideways [amended for the 2026-12-01 designer round,
+    // item T, dreev-approved: every host that RENDERS is swept; the
+    // naming label keeps its tip for life but retires with its card
+    // once the page is named, and a host that renders no box can
+    // summon nothing (showTip's hidden-host guard) — so that one
+    // label, and only it, may be boxless]
+    ok(await alice.evaluate(() => [...document.querySelectorAll(
+      '[data-tip]')].filter((h) => !h.checkVisibility())
+      .every((h) => h.matches('label[for="slug"]'))),
+       'the only boxless tooltip host is the retired naming label');
     const tipCount = await alice.$$eval('[data-tip]',
       (l) => l.length);
     ok(tipCount >= 5, 'tooltips present on tips, buttons, and rows');
     for (let i = 0; i < tipCount; i++) {
       const b = await alice.evaluate(async (idx) => {
         const host = document.querySelectorAll('[data-tip]')[idx];
+        if (!host.checkVisibility()) return null;
         host.scrollIntoView({ block: 'center' });
         const r0 = host.getBoundingClientRect();
         // aim at the CENTER: a corner probe misses hosts with big
@@ -835,39 +1089,44 @@ async function bid(page, bidText) {
                  vw: innerWidth, vh: innerHeight,
                  hid: document.getElementById('tip').hidden };
       }, i);
+      if (b === null) continue;
       ok(!b.hid && b.top >= 0 && b.left >= 0 && b.left + b.w <= b.vw
          && b.top + b.h <= b.vh,
          'tooltip ' + i + " fits the phone viewport (Floating UI's"
          + ' flip+shift): ' + JSON.stringify(b));
     }
     // only one tooltip EXISTS now (the singleton): hover wins it
-    await alice.hover('.field label[data-tip]');
+    // [amended for the 2026-12-01 designer round, item T, dreev-
+    // approved: the six label selectors below now name #nameplate,
+    // the named page's word-host under the same tabindex -1 tap-focus
+    // law; the label leaves named pages with its card]
+    await alice.hover('#nameplate');
     await alice.waitForFunction(() =>
       !document.getElementById('tip').hidden
       && document.getElementById('tip').textContent ===
-         document.querySelector('.field label[data-tip]')
+         document.querySelector('#nameplate')
            .getAttribute('data-tip'));
     ok(true, 'one tooltip at a time, by construction: the singleton'
        + ' shows whatever is summoned last');
     // ...and when the hover leaves, a focus-PARKED tip resumes (the
     // old CSS behaved this way; the singleton must too)
     await alice.evaluate(() =>
-      document.querySelector('label[for="slug"]').focus());
+      document.querySelector('#nameplate').focus());
     await alice.hover('.tile:not(.mine) .tu');  // hover wins...
     await alice.waitForFunction(() =>
       !document.getElementById('tip').hidden
       && document.getElementById('tip').textContent
-         !== document.querySelector('label[for="slug"]')
+         !== document.querySelector('#nameplate')
               .getAttribute('data-tip'));
     await alice.mouse.move(5, 700);  // ...and leaves
     await alice.waitForFunction(() =>
       !document.getElementById('tip').hidden
       && document.getElementById('tip').textContent
-         === document.querySelector('label[for="slug"]')
+         === document.querySelector('#nameplate')
               .getAttribute('data-tip'));
     ok(true, 'hover gone: the focus-parked tip takes the stage back');
     await alice.evaluate(() =>
-      document.querySelector('label[for="slug"]').blur());
+      document.querySelector('#nameplate').blur());
     await alice.mouse.move(5, 400);  // park the pointer away from any tip
     await alice.keyboard.press('Tab');  // blur the last tooltip
     const overflow = await alice.evaluate(() =>
@@ -945,6 +1204,29 @@ async function bid(page, bidText) {
     ok(narrowLegs.length === 0,
        'at 320px the same text axes hold, both fields stay usable,'
        + ' and nothing scrolls sideways — ' + narrowLegs.join('; '));
+    /* THE NAMEPLATE at 320 too (the 2026-12-01 review: the three
+       nameplate laws ran only at 390 and 1200, so nothing measured the
+       approved clamp's floor, where the dropped 1.5x leg was false).
+       Replicata: story 1's /brunch, its "# Rules" blub standing, at
+       320px. Expectata: the same three laws as at 390 (helpers above,
+       item T) — the name outranks every other lettered text in main,
+       its ink starts on the cards' text rail, its box hugs that ink.
+       Resultata: none of its own — a fence (with the 1.5x leg gone it
+       is green on both sides of the review's fixes); it pins the
+       narrowest width the clamp serves. */
+    await alice.waitForSelector('#descview h1');
+    {
+      const bad = await alice.evaluate(nameplateRanks);
+      ok(bad.length === 0, "at 320px the page's name is still its"
+         + " biggest lettered text, over the blub's own # heading: "
+         + bad.join('; '));
+      const rail = await alice.evaluate(nameplateRail);
+      ok(rail === true, "at 320px the nameplate's ink starts on the"
+         + " cards' text rail: " + rail);
+      const hug = await alice.evaluate(nameplateHug);
+      ok(hug === true, "at 320px the nameplate's box hugs its ink, so"
+         + ' its tip zone is the name, not the line: ' + hug);
+    }
     await shoot(alice, 'story1-alice-narrow');
     await alice.hover('.tile:not(.mine) .tu');
     await alice.waitForFunction(() =>
@@ -1081,6 +1363,23 @@ async function bid(page, bidText) {
     const bob = await makePage(browser, DESKTOP);
     await bob.goto(BASE + '/' + slug, { waitUntil: 'networkidle0' });
     await bob.waitForSelector('#tiles .tile.has-bid');
+    // THE NAMEPLATE at desktop width too: the same three laws (helpers
+    // defined in story 1, item T)
+    await bob.waitForSelector('#descview h1');
+    {
+      const bad = await bob.evaluate(nameplateRanks);
+      // [amended for the 2026-12-01 review, dreev-approved round: the
+      // label lost ">= 1.5x body" with the helper's dropped leg]
+      ok(bad.length === 0, "on desktop the page's name is its biggest"
+         + " lettered text, over the blub's own # heading: "
+         + bad.join('; '));
+      const rail = await bob.evaluate(nameplateRail);
+      ok(rail === true, "on desktop the nameplate's ink starts on the"
+         + " cards' text rail: " + rail);
+      const hug = await bob.evaluate(nameplateHug);
+      ok(hug === true, "on desktop the nameplate's box hugs its ink,"
+         + ' so its tip zone is the name, not the line: ' + hug);
+    }
     const bobSees = await text(bob, '#status');
     /* ---- (the universal tooltip-host hygiene sweep RETIRED
        2026-07-18: the singleton #tip lives at body level and is not
@@ -1092,6 +1391,23 @@ async function bid(page, bidText) {
     ok(await bob.evaluate(() => getComputedStyle(
          document.querySelector('#status .tile-bid .masked')).filter)
        .then((f) => f.includes('blur')), 'the decoy is actually blurred');
+    /* Replicata (the 2026-12-01 designer round): look at someone
+       else's sealed bid. Expectata: the house's one-line law — a
+       row's field and card are exactly equal heights (style.css at
+       .tile-name) — holds while bids are sealed too, so a rival's
+       bid landing sealed doesn't jitter its row. Resultata: the
+       decoy is an inline-block with overflow hidden, whose baseline
+       is its bottom margin edge (CSS 2.1 §10.8), so it stood on the
+       text baseline and the descender space grew the card 7px past
+       its name (44.6 vs 37.6px). */
+    ok(await bob.evaluate(() => {
+      const t = document.querySelector('#tiles .tile.has-bid:not(.mine)');
+      const name = t.querySelector('.tile-name').getBoundingClientRect();
+      const card = t.querySelector('.bid-card').getBoundingClientRect();
+      return Math.abs(name.top - card.top) < 1
+        && Math.abs(name.height - card.height) < 1;
+    }), "a sealed card keeps the one-line law: same top, same height"
+       + ' as its name field');
     ok(await bob.evaluate(() => {
       const sh = getComputedStyle(document.querySelector(
         '.tile.has-bid:not(.mine) .tile-name')).boxShadow;
@@ -1798,6 +2114,134 @@ async function bid(page, bidText) {
        + " text meets the 16px floor there too (Butterick's floor is"
        + ' not a phone-only rule), and the button labels cleared 12px');
 
+    /* ===== ONE CARD, ONE RHYTHM (the 2026-12-01 designer round,
+       items D and R) =====
+       Replicata: open a named auction with a description and a
+       ledger — one seat yours (the pop), a rival's resubmitted bid
+       (stack sheets), an awaited seat, a plain bid — and the landing
+       page, on a desktop and on a touch phone. Expectata: (D) the
+       description rests in a card exactly like the ledger's — same
+       borders, radii, hard shadow and paper — at rest AND with its
+       editor open; (R) consecutive top-level blocks keep ONE visible
+       gap, measured to the visible edge (border box plus hard-shadow
+       reach, the commit step's law: a zero-blur shadow is ink), and
+       ledger rows group as rows: the daylight between two rows
+       clearly exceeds the daylight inside one, name cell to bid
+       card. Resultata: the description rested boxless (transparent
+       border, no paper, no shadow); the blocks stood 13.6px and
+       17.6px apart (the name card's pop ate 4px of its gutter, the
+       boxless blub's ate none); and rows sat 6.4px apart, exactly
+       the 6.4px between a row's own cells, so a row read no more
+       together than with its neighbors. (On an OPEN page: the closed
+       ledger's green rim is its own news.) */
+    gas.handle({ action: 'add', slug: 'onerhythm', snym: 'ann',
+      usid: 'usid-onerhythm-ann' });
+    gas.handle({ action: 'add', slug: 'onerhythm', snym: 'ben',
+      usid: 'usid-onerhythm-ben' });
+    gas.handle({ action: 'add', slug: 'onerhythm', snym: 'cal',
+      usid: 'usid-onerhythm-cal' });
+    gas.handle({ action: 'add', slug: 'onerhythm', snym: 'dee',
+      usid: 'usid-onerhythm-dee' });
+    for (const xbid of ['one', 'two', 'three']) {  // two stack sheets
+      gas.handle({ action: 'bid', slug: 'onerhythm', snym: 'ben',
+        usid: 'usid-onerhythm-ben', xbid });
+    }
+    gas.handle({ action: 'bid', slug: 'onerhythm', snym: 'dee',
+      usid: 'usid-onerhythm-dee', xbid: 'a plain bid' });
+    gas.handle({ action: 'describe', slug: 'onerhythm', base: 0,
+      blub: 'A card of its own.' });
+    // the blub card against the ledger's own card, property by property
+    const cardTwin = () => {
+      const a = getComputedStyle(document.getElementById('desc'));
+      const b = getComputedStyle(document.getElementById('status'));
+      const keys = ['backgroundColor', 'boxShadow'];
+      for (const s of ['Top', 'Right', 'Bottom', 'Left']) {
+        keys.push('border' + s + 'Width', 'border' + s + 'Style',
+                  'border' + s + 'Color');
+      }
+      for (const c of ['TopLeft', 'TopRight', 'BottomRight',
+                       'BottomLeft']) {
+        keys.push('border' + c + 'Radius');
+      }
+      return keys.filter((k) => a[k] !== b[k])
+        .map((k) => k + ': ' + a[k] + ' vs ' + b[k]);
+    };
+    // visible gaps between top-level blocks, and between and within
+    // ledger rows
+    const rhythm = () => {
+      // how far any zero-blur shadow layer inks below the border box
+      // (VISIBLE_GAP_JS's parse: y-offset + spread, per layer)
+      const reach = (el) => {
+        const sh = getComputedStyle(el).boxShadow;
+        if (!sh || sh === 'none') return 0;
+        return sh.split(/,(?![^(]*\))/).reduce((m, L) => {
+          const nums = L.replace(/rgba?\([^)]*\)|color\([^)]*\)/g, '')
+            .trim().split(/\s+/).filter((t) => /px$/.test(t))
+            .map(parseFloat);
+          const y = nums[1] || 0, blur = nums[2] || 0,
+                spread = nums[3] || 0;
+          return blur === 0 ? Math.max(m, y + spread) : m;
+        }, 0);
+      };
+      const blocks = [...document.querySelectorAll(
+        'main > h1, main > section')].filter((e) => e.checkVisibility());
+      const rows = [...document.querySelectorAll('#tiles .tile')];
+      // a row's visible bottom: its lowest ink, hard shadows included
+      const inkBottom = (t) => Math.max(...[...t.querySelectorAll(
+          '.tile-name, .bid-card, .rebid textarea, .go')]
+        .filter((e) => e.checkVisibility({ visibilityProperty: true }))
+        .map((e) => e.getBoundingClientRect().bottom + reach(e)));
+      return {
+        blocks: blocks.slice(1).map((b, i) => b.getBoundingClientRect().top
+          - (blocks[i].getBoundingClientRect().bottom + reach(blocks[i]))),
+        rows: rows.slice(1).map((next, i) => ({
+          within: rows[i].querySelector('.bid-card, .rebid textarea')
+              .getBoundingClientRect().left
+            - rows[i].querySelector('.tile-name').getBoundingClientRect()
+                .right,
+          between: next.querySelector('.tile-name').getBoundingClientRect()
+              .top - inkBottom(rows[i]) })),
+      };
+    };
+    const oneGap = (gaps) => gaps.length === 2
+      && gaps.every((g) => g > 0 && Math.abs(g - gaps[0]) < 1);
+    for (const vp of [DESKTOP, PHONE]) {
+      const rh = await makePage(browser, vp);
+      await rh.goto(BASE + '/', { waitUntil: 'networkidle0' });
+      const landing = await rh.evaluate(rhythm);
+      ok(oneGap(landing.blocks), 'one rhythm on the landing page at '
+         + vp.width + 'px: name card, description and ledger keep ONE'
+         + ' visible gap — ' + JSON.stringify(landing.blocks));
+      await rh.goto(BASE + '/onerhythm', { waitUntil: 'networkidle0' });
+      await rh.waitForSelector('.tile[data-snym="dee"] .bid-card');
+      const resting = await rh.evaluate(cardTwin);
+      ok(resting.length === 0, 'at ' + vp.width + 'px the description'
+         + " rests in its own card, the ledger card's twin: same"
+         + ' borders, radii, hard shadow and paper — '
+         + JSON.stringify(resting));
+      await rh.click('.tile[data-snym="ann"] .tu');  // the you-pop
+      await rh.waitForSelector('.tile.mine .rebid textarea');
+      await rh.evaluate(() => document.activeElement.blur());
+      const named = await rh.evaluate(rhythm);
+      ok(oneGap(named.blocks), 'one rhythm on a named page at '
+         + vp.width + 'px: every top-level block keeps the same'
+         + ' visible gap to the next — ' + JSON.stringify(named.blocks));
+      ok(named.rows.length === 3 && named.rows.every((g) =>
+           g.within > 0 && g.between >= 1.75 * g.within),
+         'ledger rows group as rows at ' + vp.width + 'px: the daylight'
+         + ' between two rows clearly exceeds the daylight inside one'
+         + ' — ' + JSON.stringify(named.rows));
+      await rh.click('#desctoggle');
+      await rh.waitForFunction(() =>
+        !document.getElementById('desc').classList.contains('viewing'));
+      const editing = await rh.evaluate(cardTwin);
+      ok(editing.length === 0, 'at ' + vp.width + 'px the description'
+         + " with its editor open is still the ledger card's twin — "
+         + JSON.stringify(editing));
+      await rh.click('#descdiscard');
+      await rh.close();
+    }
+
     /* ============ THE LAYOUT AUDITOR (dreev 2026-07-28) ===============
        "Do an elaborate audit for how you're failing to spot that kind
        of brokenness yourself." The failure mode: geometry quals only
@@ -2086,8 +2530,12 @@ async function bid(page, bidText) {
     // duplicated render, not source-and-preview), and top to bottom
     // it reads: bordered source field (the person cells' twin — THE
     // "editable here" box), its SAVE/DISCARD row directly under it,
-    // then the live preview below as plain prose OUTSIDE any box —
-    // the card wears no box of its own in either mode
+    // then the live preview below as plain prose — all inside the
+    // blub's own card, the ledger card's twin in either mode
+    // [amended for the 2026-12-01 designer round, item D, dreev-
+    // approved: was "OUTSIDE any box — the card wears no box of its
+    // own in either mode", pinned as transparent paper and border;
+    // the card legs now compare to the ledger card, #status]
     ok(await fine2.evaluate(() => {
       const e = document.getElementById('descedit');
       const v = document.getElementById('descview');
@@ -2097,17 +2545,18 @@ async function bid(page, bidText) {
       const vr = v.getBoundingClientRect();
       const es = getComputedStyle(e);
       const card = getComputedStyle(document.getElementById('desc'));
+      const ledger = getComputedStyle(document.getElementById('status'));
       const wrap = getComputedStyle(
         document.querySelector('#status .addrow .at-wrap'));
       return er.bottom <= gr.top && gr.bottom <= vr.top - 2
         && Math.abs(er.left - vr.left) < 1
         && es.borderTopStyle === 'solid'
         && es.borderTopColor === wrap.borderTopColor
-        && card.backgroundColor === 'rgba(0, 0, 0, 0)'
-        && card.borderTopColor === 'rgba(0, 0, 0, 0)';
+        && card.backgroundColor === ledger.backgroundColor
+        && card.borderTopColor === ledger.borderTopColor;
     }), 'editing mode, top to bottom: bordered source field, its'
        + ' SAVE/DISCARD row, then the preview as plain prose below,'
-       + ' outside any box');
+       + " inside the blub's own card");
     // the desktop column offers a comfortable reading MEASURE
     // (designer loop round 2, 2026-07-30: 27rem was a phone column
     // on every screen — 39ch prose, 19ch bid cells; the canonical
@@ -2142,6 +2591,77 @@ async function bid(page, bidText) {
        + ' label never breaks inside its own button (it rendered'
        + ' two-line beside 370px of empty card)');
     await shoot(fine2, 'story5c-buttons-below');
+    /* Replicata (the 2026-12-01 designer round, item O; dreev approved
+       the spec change): a named page with every kind of field showing
+       — person cells, the + row, the blub's source field. Expectata:
+       the FIELD family wears ONE boundary ink, still a real boundary
+       (WCAG 1.4.11: >= 3:1 against the paper it sits on), yet quieter
+       than the cards' outlines, which keep text ink — outline weight
+       carries hierarchy again (the 07-22 FIELD+CARD ruling's "solid
+       quiet border"). Resultata: every field wore the cards' own text
+       ink, 13:1 on white, so the ledger read as a form. */
+    // window-side ink helpers (VISIBLE_GAP_JS's precedent): a computed
+    // color as [r, g, b, a] — the legacy rgb()/rgba() form, or the
+    // color(srgb ...) a color-mix computes to; anything else THROWS —
+    // an element's PAPER (every ancestor's background composited over
+    // the white canvas; element opacity deliberately ignored: no field
+    // measured with it sits in a dimmed section), and WCAG 2's
+    // contrast of an ink laid over an element's paper
+    const INK_JS = `window.__ink = (() => {
+      const rgba = (c) => {
+        const m = c.match(/^rgba?\\(([^)]*)\\)$/)
+          || c.match(/^color\\(srgb ([^)]*)\\)$/);
+        if (!m) throw new Error('unparsed color: ' + c);
+        const p = m[1].split(/[\\s,\\/]+/).filter(Boolean).map(Number);
+        const k = c.startsWith('color') ? 255 : 1;
+        return [p[0] * k, p[1] * k, p[2] * k, p.length > 3 ? p[3] : 1];
+      };
+      const over = ([r, g, b, a], base) =>
+        [r, g, b].map((v, i) => v * a + base[i] * (1 - a));
+      const paper = (el) => {
+        const chain = [];
+        for (let e = el.parentElement; e; e = e.parentElement) {
+          chain.unshift(e);
+        }
+        return chain.reduce((acc, e) =>
+          over(rgba(getComputedStyle(e).backgroundColor), acc),
+          [255, 255, 255]);
+      };
+      const lum = (c) => c.map((v) => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const on = (ink, el) => {
+        const p = paper(el);
+        const [hi, lo] = [lum(over(rgba(ink), p)), lum(p)]
+          .sort((x, y) => y - x);
+        return (hi + 0.05) / (lo + 0.05);
+      };
+      return { on };
+    })();`;
+    await fine2.evaluate(INK_JS);
+    ok(await fine2.evaluate(() => {
+      const fields = [...document.querySelectorAll('#tiles .tile-name'),
+        document.querySelector('#status .addrow .at-wrap'),
+        document.getElementById('descedit')];
+      const ink = (e) => getComputedStyle(e).borderTopColor;
+      const card = ink(document.getElementById('status'));
+      const round = (x) => Math.round(x * 100) / 100;
+      window.__fieldInk = { field: ink(fields[0]), card,
+        on: fields.map((f) => round(__ink.on(ink(f), f))),
+        cardOn: fields.map((f) => round(__ink.on(card, f))) };
+      return fields.length >= 4
+        && fields.every((f) => f.checkVisibility())
+        && fields.every((f) => ['Right', 'Bottom', 'Left'].every((s) =>
+             getComputedStyle(f)['border' + s + 'Color'] === ink(f))
+           && ink(f) === ink(fields[0]))
+        && card === getComputedStyle(document.body).color
+        && fields.every((f) => __ink.on(ink(f), f) >= 3
+             && __ink.on(ink(f), f) < __ink.on(card, f));
+    }), 'the FIELD family — person cells, + row, blub source — wears'
+       + ' ONE boundary ink, >= 3:1 on its own paper (WCAG 1.4.11) yet'
+       + ' quieter than the card outline, which keeps text ink: '
+       + JSON.stringify(await fine2.evaluate(() => window.__fieldInk)));
     const fresh = await makePage(browser, DESKTOP);
     await fresh.goto(BASE + '/', { waitUntil: 'networkidle0' });
     await auditLayout(fresh, 'landing, resting');
@@ -2156,7 +2676,75 @@ async function bid(page, bidText) {
              .top - 2),
        'the corner chips sit wholly in the page margin: daylight'
        + ' between them and the first card');
+    /* ONE LABEL RECIPE (item L, the 2026-12-01 designer round, dreev-
+       approved). Replicata: the landing page, the one place both
+       eyebrows show — the naming label over its field and the
+       ledger's column heads. Expectata: the eyebrows share ONE weight
+       and ONE tracking (relative to their size), and wherever the
+       chrome tracks capitals it tracks them inside Butterick's 5-12%
+       band (Practical Typography, "Letterspacing"). Resultata pre-fix:
+       the naming label at 900 weight and 12% tracking, PARTICIPANTS at
+       900 and 8% (one role, two recipes), REVEAL! at 18%, outside the
+       band. */
+    {
+      const bad = await fresh.evaluate(() => {
+        const out = [];
+        const track = (e) => parseFloat(getComputedStyle(e).letterSpacing)
+          / parseFloat(getComputedStyle(e).fontSize);
+        const lab = document.querySelector('label[for="slug"]');
+        const th = document.querySelector('.th-person');
+        const [lw, tw] = [lab, th].map((e) => getComputedStyle(e).fontWeight);
+        if (lw !== tw || Math.abs(track(lab) - track(th)) > 0.002) {
+          out.push('eyebrows differ: ' + lw + '/' + track(lab).toFixed(3)
+            + ' vs ' + tw + '/' + track(th).toFixed(3));
+        }
+        for (const e of document.querySelectorAll('body *')) {
+          if (!e.checkVisibility()) continue;
+          const cs = getComputedStyle(e);
+          if (cs.letterSpacing === 'normal'
+              || parseFloat(cs.letterSpacing) === 0) continue;
+          const own = [...e.childNodes].filter((n) => n.nodeType === 3)
+            .map((n) => n.textContent).join('');
+          const caps = cs.textTransform === 'uppercase' || !/[a-z]/.test(own);
+          if ((own.match(/[a-zA-Z]/g) || []).length < 2 || !caps) continue;
+          if (track(e) < 0.048 || track(e) > 0.122) {
+            out.push((e.id || e.className || e.tagName) + ' tracked '
+              + track(e).toFixed(3));
+          }
+        }
+        return out;
+      });
+      ok(bad.length === 0, 'the eyebrows share one weight and one'
+         + ' tracking, and every tracked caps label sits in'
+         + " Butterick's 5-12% band: " + bad.join('; '));
+    }
     await shoot(fresh, 'story5d-landing-resting');
+    // ...and the landing's one field joins the family (item O): the
+    // auction name wears the + row's boundary ink, >= 3:1 on its
+    // card, quieter than that card's own text-ink outline
+    // [amended for the 2026-12-01 review, dreev-approved round: it
+    // extends the item O qual on fine2 above ("the FIELD family —
+    // person cells, + row, blub source"), whose named page never shows
+    // the naming field. Replicata: the bare landing page, the one
+    // place the auction-name field shows. Expectata: that field wears
+    // the family's quiet boundary ink. Resultata: like every field it
+    // wore the card's own text ink, --fg, before item O.]
+    await fresh.evaluate(INK_JS);
+    ok(await fresh.evaluate(() => {
+      const slug = document.getElementById('slug');
+      const ink = (e) => getComputedStyle(e).borderTopColor;
+      const card = ink(slug.closest('.card'));
+      window.__slugInk = ink(slug) + ' at '
+        + __ink.on(ink(slug), slug).toFixed(2) + ':1 vs the card\'s '
+        + card + ' at ' + __ink.on(card, slug).toFixed(2) + ':1';
+      return ink(slug)
+          === ink(document.querySelector('#status .addrow .at-wrap'))
+        && card === getComputedStyle(document.body).color
+        && __ink.on(ink(slug), slug) >= 3
+        && __ink.on(ink(slug), slug) < __ink.on(card, slug);
+    }), "the landing's auction-name field wears the field family's"
+       + ' quiet boundary ink: '
+       + await fresh.evaluate(() => window.__slugInk));
     await fresh.evaluate(BELOW_JS);
     // the landing affordances (dreev 2026-07-28): no red on arrival
     // (touched validation), the one action visible but grayed
@@ -2241,6 +2829,111 @@ async function bid(page, bidText) {
            .display === 'none');
     ok(true, 'clicking the start button wakes the page exactly like'
        + ' Enter: full ink, live share, the button retired');
+    /* THE NAMEPLATE, BY EVERY COMMIT GESTURE (item T). Replicata: name
+       a fresh auction each way a person can — click START, press
+       Enter, tap START on a phone. Expectata: before the commit the
+       unnamed page keeps its naming card and shows no nameplate; after
+       it the card retires and the name stands as the page's nameplate
+       IN PLACE (no reload), a real level-1 heading whose accessible
+       name is the name itself (its tip rides data-tip, never
+       aria-label), under the corner chips' own strip. Resultata
+       pre-fix: no nameplate — the committed name stayed a disabled
+       input inside the naming card, at body size. (The before-commit
+       leg is a fence, green on both sides of the change: it guards
+       the swap's other direction, the landing's naming card.) */
+    const christen = {
+      click: (pg) => pg.click('#namego'),
+      enter: (pg) => pg.keyboard.press('Enter'),
+      tap: (pg) => pg.tap('#namego'),
+    };
+    for (const [how, vp] of [['click', DESKTOP], ['enter', DESKTOP],
+                             ['tap', PHONE]]) {
+      const pg = await makePage(browser, vp);
+      await pg.goto(BASE + '/', { waitUntil: 'networkidle0' });
+      ok(await pg.evaluate(() => {
+        const t = document.getElementById('nameplate');
+        return document.getElementById('slug').closest('.card')
+            .checkVisibility()
+          && (t === null || !t.checkVisibility());
+      }), 'the unnamed page keeps its naming card and shows no'
+         + ' nameplate (' + how + ')');
+      await pg.evaluate(() => { window.__sameDoc = true; });
+      const name = 'christen' + how;
+      await pg.type('#slug', name);
+      await christen[how](pg);
+      await pg.waitForFunction((n) => location.pathname === '/' + n, {},
+        name);
+      ok(await pg.evaluate((n) => {
+        const t = document.getElementById('nameplate');
+        return window.__sameDoc === true
+          && !document.getElementById('slug').closest('.card')
+               .checkVisibility()
+          && t !== null && t.checkVisibility() && t.textContent === n;
+      }, name), 'the ' + how + ' commit retires the naming card and'
+         + ' stands the name up as the nameplate, in place (no reload)');
+      const head = await pg.$('#nameplate');
+      const ax = head && await pg.accessibility.snapshot({ root: head });
+      ok(ax && ax.role === 'heading' && ax.level === 1 && ax.name === name,
+         'the ' + how + ' nameplate is a real level-1 heading named by'
+         + ' the name itself: ' + JSON.stringify(ax));
+      ok(await pg.evaluate(() => {
+        const t = document.getElementById('nameplate');
+        return t !== null
+          && document.querySelector('.corner').getBoundingClientRect()
+               .bottom <= t.getBoundingClientRect().top - 2;
+      }), 'the corner chips keep their own strip above the nameplate ('
+         + how + ')');
+      await pg.close();
+    }
+    /* THE BOOT HOLDS ITS LINE (item T, the 2026-12-01 designer round).
+       Replicata: open a named auction's URL — a name that fits one
+       line — on a touch phone, with app.js slow to arrive (held on
+       the wire until the qual has measured; it is the body's last
+       script, so the page lays out and paints everything above it
+       first). Expectata: the description card stands where it will
+       stay — its top while app.js is still pending equals its top
+       once init has named the page (within 1px): the empty nameplate
+       reserved the very line the name lands in. Resultata pre-fix:
+       the landing-shaped naming card (label, empty field) painted
+       first, and init's commit trim then pulled the description up
+       about 10px on the traffic path — every shared link's
+       arrival. */
+    {
+      let release;
+      const appJs = new Promise((r) => { release = r; });
+      const boot = await makePage(browser, PHONE, appJs);
+      const landed = boot.goto(BASE + '/bootline',
+        { waitUntil: 'networkidle0' });
+      // [amended for the 2026-12-01 review, dreev-approved round: any
+      // throw before release() below — a waitForFunction timeout, say —
+      // closed the browser under this still-pending navigation, and its
+      // unhandled rejection ("Navigating frame was detached") killed the
+      // run before the real error could print. The catch only marks the
+      // orphan handled; the await below still judges the landing.]
+      landed.catch(() => {});
+      // stringles.js has run (so the stylesheet has too: scripts wait
+      // on it) and app.js has not: the paint before init
+      await boot.waitForFunction(() =>
+        typeof nameStoneTip === 'string', { polling: 50 });
+      const before = await boot.evaluate(() => ({
+        pending: typeof wireUp === 'undefined',
+        top: document.getElementById('desc').getBoundingClientRect().top,
+      }));
+      release();
+      await landed;
+      await boot.waitForFunction(() =>
+        typeof wireUp === 'function'
+        && document.getElementById('slug').disabled
+        && !document.getElementById('status').classList
+             .contains('stale'));
+      const after = await boot.evaluate(() =>
+        document.getElementById('desc').getBoundingClientRect().top);
+      ok(before.pending && Math.abs(after - before.top) < 1,
+         "a named URL's first paint holds its line: the description"
+         + ' stands where it stays once init names the page ('
+         + JSON.stringify({ ...before, after }) + ')');
+      await boot.close();
+    }
     await fresh.type('#roster-input', 'x'.repeat(21));
     await fresh.keyboard.press('Enter');  // the overlong objection
     ok(await fresh.evaluate(() =>
@@ -2693,6 +3386,120 @@ async function bid(page, bidText) {
        'a summoned tooltip outranks the standing banner (heights'
        + ' pinned in the z-ladder registry too)');
 
+    /* ---- the banner is a wall, not a window ---------------------------
+       (the 2026-12-01 review) Replicata: on a touch phone, open a
+       named auction whose screen then goes stale — a rival device
+       bids as bob, binding his seat, while every read is held on the
+       wire (the slow-wire precedent), so nothing tells this page —
+       and tap bob's star. The server refuses (bidSeatHeld, a real
+       refusal naming the rival's signalment), and the sticky red
+       banner stands over the top of the page, wrapped to enough lines
+       to cover the nameplate. Look at it in the dark theme, then the
+       light. Expectata: in either theme the banner is opaque — every
+       pixel inside it (rounded corners excepted) is identical whether
+       or not the nameplate under it is drawn: one screenshot of the
+       banner with the nameplate hidden, one with it drawn, decoded and
+       compared pixel for pixel, whatever paints the banner.
+       Resultata: dark --err-bg is Primer's 10%-alpha muted token,
+       verbatim, and the banner painted it straight, so the dark
+       banner let the 26px nameplate print through its words. */
+    gas.handle({ action: 'add', slug: 'seethru', snym: 'ann',
+      usid: 'usid-seethru-ann' });
+    gas.handle({ action: 'add', slug: 'seethru', snym: 'bob',
+      usid: 'usid-seethru-bob' });
+    // a long but honest signalment (the anym contract runs to 160
+    // characters): the refusal names it, so its banner wraps far
+    // enough to cover the nameplate whatever the words around it
+    const SIGNALMENT = 'Android Chrome en-US in Rancho Santa Margarita,'
+      + ' CA or, by timezone, Los Angeles';
+    const wall = await makePage(browser, PHONE);
+    await wall.goto(BASE + '/seethru', { waitUntil: 'networkidle0' });
+    await wall.waitForSelector('.tile[data-snym="bob"] .tu:not(:disabled)');
+    readDelay = 3000;  // the stale screen: no read can land before the tap
+    gas.handle({ action: 'bid', slug: 'seethru', snym: 'bob',
+      usid: 'usid-seethru-bob', xbid: 'mine now',
+      dvid: 'dev-seethru-rival', anym: SIGNALMENT });
+    await wall.tap('.tile[data-snym="bob"] .tu');
+    await wall.waitForFunction(() =>
+      !document.getElementById('banner').hidden);
+    readDelay = 0;
+    // the held read lands and heals the screen (bob's star dies, the
+    // bond); the banner stands through it — banners stick
+    await wall.waitForFunction(() =>
+      document.querySelector('.tile[data-snym="bob"] .tu').disabled);
+    // park pointer and focus: no tip stands anywhere near the banner
+    await wall.mouse.move(5, 700);
+    await wall.evaluate(() => document.activeElement.blur());
+    await wall.waitForFunction(() =>
+      document.getElementById('tip').hidden);
+    const seen = {};
+    for (const theme of ['dark', 'light']) {
+      await wall.emulateMediaFeatures(
+        [{ name: 'prefers-color-scheme', value: theme }]);
+      const at = await wall.evaluate((anym) => {
+        const b = document.getElementById('banner');
+        const r = b.getBoundingClientRect();
+        // the rounded corners are not the banner: an inset of one
+        // radius from each side clears all four
+        const round = parseFloat(getComputedStyle(b).borderTopLeftRadius);
+        const clip = { x: scrollX + r.left + round, y: scrollY + r.top,
+                       width: r.width - 2 * round, height: r.height };
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById('nameplate'));
+        const ink = range.getBoundingClientRect();
+        return { clip,
+          dark: matchMedia('(prefers-color-scheme: dark)').matches,
+          standing: !b.hidden && b.textContent.includes(anym),
+          // the fixture must PUT the banner over the nameplate, or
+          // this passes vacuously
+          covers: ink.width > 0
+            && scrollX + ink.left >= clip.x
+            && scrollX + ink.right <= clip.x + clip.width
+            && scrollY + ink.top >= clip.y
+            && scrollY + ink.bottom <= clip.y + clip.height };
+      }, SIGNALMENT);
+      const shot = () => wall.screenshot({ clip: at.clip,
+        encoding: 'base64', captureBeyondViewport: false });
+      const drawn = await shot();
+      await wall.evaluate(() => {
+        document.getElementById('nameplate').style.visibility = 'hidden';
+      });
+      const bare = await shot();
+      await wall.evaluate(() => {
+        document.getElementById('nameplate').style.visibility = '';
+      });
+      // decoded back to pixels in the page, so the verdict is the
+      // pixels, never the encoder's bytes
+      const changed = await wall.evaluate(async (a, b) => {
+        const pixels = async (png) => {
+          const img = new Image();
+          img.src = 'data:image/png;base64,' + png;
+          await img.decode();
+          const pen = document.createElement('canvas');
+          pen.width = img.naturalWidth;
+          pen.height = img.naturalHeight;
+          const g = pen.getContext('2d', { willReadFrequently: true });
+          g.drawImage(img, 0, 0);
+          return g.getImageData(0, 0, pen.width, pen.height).data;
+        };
+        const [p, q] = [await pixels(a), await pixels(b)];
+        let n = 0;
+        for (let i = 0; i < p.length; i += 4) {
+          if (p[i] !== q[i] || p[i + 1] !== q[i + 1]
+              || p[i + 2] !== q[i + 2]) n++;
+        }
+        return { n, of: p.length / 4 };
+      }, drawn, bare);
+      seen[theme] = { ...at, changed };
+    }
+    await wall.close();
+    ok(Object.entries(seen).every(([theme, s]) =>
+         s.dark === (theme === 'dark') && s.standing && s.covers
+         && s.changed.of > 0 && s.changed.n === 0),
+       'a standing error banner never lets the page show through, in'
+       + ' either theme: its pixels are identical whether or not the'
+       + ' nameplate under it is drawn — ' + JSON.stringify(seen));
+
     /* ================= Story 7: the long bid ===========================
        Replicata (dreev, 2026-07-21): type a bid longer than its box.
        Expectata: the box grows to hold it — while typing, and again
@@ -2774,6 +3581,28 @@ async function bid(page, bidText) {
       })),
        'on a phone the sealed decoy stays inside its card instead of'
        + ' running under the ×');
+    // ...and the one-line law holds for sealed cards on a touch phone
+    // too, where the decoy is smaller than the line it sits in (the
+    // 2026-12-01 designer round pinned the desktop face above; the
+    // PDP audit found this face unpinned)
+    // [amended for the 2026-12-01 review, dreev-approved round: its
+    // replicata, expectata and resultata are those of story 2's
+    // sealed-card qual ("a sealed card keeps the one-line law", bob's
+    // desktop view of alice's sealed bid); this is the same law on
+    // peek's coarse 390px screen — rivals' sealed cards here, each
+    // level with its name field, same top and same height. A fence
+    // the audit added for coverage; it claims no resultata of its
+    // own beyond the desktop one.]
+    ok(await peek.evaluate(() =>
+      [...document.querySelectorAll('#tiles .tile.has-bid:not(.mine)')]
+        .every((t) => {
+          const name = t.querySelector('.tile-name').getBoundingClientRect();
+          const card = t.querySelector('.bid-card').getBoundingClientRect();
+          return Math.abs(name.top - card.top) < 1
+            && Math.abs(name.height - card.height) < 1;
+        })),
+       'on a phone every sealed card keeps the one-line law: same top,'
+       + ' same height as its name field');
     await shoot(peek, 'story7-sealed-decoy-phone');
     await claimRow(mo, 'mo');
     /* the 160-char limit OBJECTS, never chops (dreev: "i don't like
@@ -3282,7 +4111,8 @@ async function bid(page, bidText) {
     }), "the archived round reads whole at its archive URL, its own"
        + ' Archive control grayed');
     ok(await past.evaluate(() => {
-      // (#evergreen is display:contents — no box of its own; the
+      // (#evergreen is only the deck's wrapper — one flex item
+      // since 2026-12-01, display:contents before; either way the
       // buttons are the measurable truth)
       const arcs = [...document.querySelectorAll('#evergreen .arc')];
       return arcs.length === 3
@@ -3326,16 +4156,207 @@ async function bid(page, bidText) {
        'the deck right-anchors at the SAME x on archived and live'
        + ' pages: the pointer stays put while paging versions ('
        + deckRightPast + ' vs ' + deckRightLive + ')');
-    // the committed-name card balances: the invisible input chrome
-    // below the name no longer bottom-weights the page's first card
-    ok(await past.evaluate(() => {
-      const card = document.querySelector('main > .card');
-      return parseFloat(getComputedStyle(card).paddingBottom)
-        < parseFloat(getComputedStyle(card).paddingTop);
-    }), "the named page's first card trims its bottom padding: the"
-       + ' dead input chrome stops bottom-weighting it');
+    // the committed name leaves no dead input chrome behind [amended
+    // for the 2026-12-01 designer round, item T, dreev-approved: was
+    // a bottom-padding trim on the name's card; the naming card now
+    // renders nothing once the page is named, and the name stands as
+    // the page's nameplate — still checked on the URL-arrival road, at
+    // an archive URL]
+    ok(await past.evaluate((s) => {
+      const h = document.getElementById('nameplate');
+      return !document.getElementById('slug').closest('.card')
+          .checkVisibility()
+        && h !== null && h.checkVisibility() && h.textContent === s;
+    }, wkArc), "the named page's naming card renders nothing: no dead"
+       + ' input chrome left to bottom-weight it, the name standing as'
+       + ' the nameplate');
     await auditLayout(past, 'archived round at its archive URL');
     await shoot(past, 'story-archive-wayhome');
+    /* THE LONG NAME WRAPS (item T: the h1 variant, chosen over an
+       ellipsis that would have eaten exactly the -archiveN suffix).
+       Replicata: open the archive of an auction whose name uses all
+       20 base characters, on a 320px phone. Expectata: the nameplate
+       wraps — every suffix character inside the nameplate's box, on
+       screen and unobscured, nothing clipped or ellipsized, no
+       sideways scroll. Resultata pre-fix: no nameplate — the name sat
+       in a one-line disabled input 6px too narrow for it (236 vs
+       230px), its last glyph cut. */
+    const LONGBASE = 'housematesgroceryrun';
+    ok(LONGBASE.length === 20, 'the fixture base is the 20-char max');
+    gas.handle({ action: 'add', slug: LONGBASE, snym: 'ivy',
+      usid: 'usid-long-ivy' });
+    gas.handle({ action: 'add', slug: LONGBASE, snym: 'jo',
+      usid: 'usid-long-jo' });
+    gas.handle({ action: 'bid', slug: LONGBASE, snym: 'ivy',
+      usid: 'usid-long-ivy', xbid: 'a' });
+    gas.handle({ action: 'bid', slug: LONGBASE, snym: 'jo',
+      usid: 'usid-long-jo', xbid: 'b' });
+    gas.handle({ action: 'reveal', slug: LONGBASE });
+    gas.handle({ action: 'archive', slug: LONGBASE });
+    const longArc = LONGBASE + '-archive1';
+    const longPage = await makePage(browser, { ...PHONE, width: 320 });
+    await longPage.goto(BASE + '/' + longArc, { waitUntil: 'networkidle0' });
+    await longPage.waitForFunction(() => document.getElementById('status')
+      .classList.contains('revealed'));
+    const longLegs = await longPage.evaluate((name, base) => {
+      const t = document.getElementById('nameplate');
+      if (t === null || !t.checkVisibility() || t.textContent !== name) {
+        return ['no visible nameplate reading ' + name];
+      }
+      const bad = [];
+      const cs = getComputedStyle(t);
+      const box = t.getBoundingClientRect();
+      const left = box.left + parseFloat(cs.paddingLeft);
+      const right = box.right - parseFloat(cs.paddingRight);
+      const lines = new Set();
+      for (let i = 0; i < name.length; i++) {
+        const r = document.createRange();
+        r.setStart(t.firstChild, i);
+        r.setEnd(t.firstChild, i + 1);
+        const g = r.getBoundingClientRect();
+        lines.add(Math.round(g.top));
+        if (i < base.length) continue;
+        const hit = document.elementFromPoint((g.left + g.right) / 2,
+                                              (g.top + g.bottom) / 2);
+        if (g.width === 0 || g.left < left - 0.5 || g.right > right + 0.5
+            || g.right > innerWidth || hit !== t) {
+          bad.push('suffix char ' + i + ' "' + name[i] + '" out of sight'
+            + ' at ' + Math.round(g.left) + '-' + Math.round(g.right));
+        }
+      }
+      // the fixture must EXERCISE the wrap, or this passes vacuously
+      if (lines.size < 2) bad.push('the name never needed a second line');
+      if (t.scrollWidth > t.clientWidth) bad.push('the nameplate overflows');
+      if (document.scrollingElement.scrollWidth > innerWidth) {
+        bad.push('sideways scroll '
+          + document.scrollingElement.scrollWidth);
+      }
+      return bad;
+    }, longArc, LONGBASE);
+    ok(longLegs.length === 0, 'a 20-char-base archive name wraps whole'
+       + ' at 320px, its -archiveN suffix in full sight: '
+       + JSON.stringify(longLegs));
+    await shoot(longPage, 'story-nameplate-longname-320');
+    await longPage.close();
+    /* Replicata (the 2026-12-01 designer round): open an archived
+       round on a phone — 390 wide, and the 320 the truly-skinny
+       tier serves. Expectata: the tombstone keeps its words and its
+       buttons inside the card: the stamp reads on ONE line, the
+       deck stays whole, nothing scrolls sideways. Resultata: one
+       flex row could not hold stamp + Archive + three 44px arcs, so
+       the stamp broke at its hyphens into five lines ("Closed /
+       2026- / 12-01 / 19:10 / Tue") and, at 320, the » chip hung
+       off the card and widened the page to 341px. */
+    for (const vp of [PHONE, { ...PHONE, width: 320 }]) {
+      const pocket = await makePage(browser, vp);
+      await pocket.goto(BASE + '/' + wkArc, { waitUntil: 'networkidle0' });
+      await pocket.waitForFunction(() => document.getElementById('status')
+        .classList.contains('revealed'));
+      const legs = await pocket.evaluate(() => {
+        const bad = [];
+        if (document.scrollingElement.scrollWidth > innerWidth) {
+          bad.push('sideways scroll '
+            + document.scrollingElement.scrollWidth + ' > ' + innerWidth);
+        }
+        const card = document.getElementById('status')
+          .getBoundingClientRect();
+        for (const a of document.querySelectorAll('#evergreen .arc')) {
+          const r = a.getBoundingClientRect();
+          if (r.left < card.left || r.right > card.right) {
+            bad.push('arc outside the card ' + Math.round(r.right)
+              + ' > ' + Math.round(card.right));
+          }
+        }
+        const r = document.createRange();
+        r.selectNodeContents(document.querySelector('#status .closed'));
+        const lines = new Set([...r.getClientRects()]
+          .map((x) => Math.round(x.top))).size;
+        if (lines !== 1) bad.push('stamp on ' + lines + ' lines');
+        return bad;
+      });
+      ok(legs.length === 0, 'an archived round at ' + vp.width
+         + 'px keeps its tombstone inside the card: one-line stamp,'
+         + ' whole deck, no sideways scroll — ' + JSON.stringify(legs));
+      await auditLayout(pocket, 'archived round, ' + vp.width + 'px phone');
+      await shoot(pocket, 'story-archive-phone-' + vp.width);
+      await pocket.close();
+    }
+    /* ...and a family of one draws no phantom row (the 2026-12-01
+       review). Replicata: close a round that was never archived — its
+       family has no archives, so its transport deck holds nothing —
+       open it on a touch phone, and sweep the width from 320 to 400
+       in 2px steps, across the point where the stamp and Archive come
+       to share one line. (The stamp ends in the reveal's weekday,
+       whose width alone moves that point 13px, Fri against Wed — more
+       than the phantom's whole band, one 12px column gap: hence a
+       sweep, not one width.) Expectata: at each width the empty deck
+       renders no box, and the tombstone row spans exactly the
+       occupants it paints — its box begins where the highest of them
+       begins and ends where the lowest ends (within 0.5px), so a
+       one-line row is exactly as tall as its tallest occupant.
+       Resultata: the empty deck was still a flex item, 0x0, so the
+       row still spent a column gap on it, and wherever stamp +
+       Archive fit but that one more gap did not (352-362px when the
+       review measured, a Wednesday), it wrapped onto a line of its
+       own: 8px of nothing (the row-gap between lines) under the
+       stamp of every closed page without archives. */
+    for (const [snym, xbid] of [['kai', 'one'], ['lu', 'two']]) {
+      gas.handle({ action: 'add', slug: 'onlyround', snym,
+        usid: 'usid-onlyround-' + snym });
+      gas.handle({ action: 'bid', slug: 'onlyround', snym,
+        usid: 'usid-onlyround-' + snym, xbid });
+    }
+    gas.handle({ action: 'reveal', slug: 'onlyround' });
+    const lone = await makePage(browser, PHONE);
+    await lone.goto(BASE + '/onlyround', { waitUntil: 'networkidle0' });
+    await lone.waitForFunction(() => document.getElementById('status')
+      .classList.contains('revealed'));
+    const loneLegs = [];
+    const shapes = new Set();  // one line, two lines: the sweep must
+                               // see both, or it never crossed the
+                               // point the phantom band sits just past
+    for (let w = 320; w <= 400; w += 2) {
+      await lone.setViewport({ ...PHONE, width: w });
+      await lone.waitForFunction((v) => innerWidth === v, {}, w);
+      const row = await lone.evaluate(() => {
+        const t = document.querySelector('#status .tombstone');
+        const cs = getComputedStyle(t);
+        const box = t.getBoundingClientRect();
+        // the occupants it PAINTS, as margin boxes (what a flex line
+        // is sized by): children with area — a 0x0 box paints nothing
+        const kids = [...t.children]
+          .map((k) => [getComputedStyle(k), k.getBoundingClientRect()])
+          .filter(([, r]) => r.width > 0 && r.height > 0)
+          .map(([m, r]) => [r.top - parseFloat(m.marginTop),
+                            r.bottom + parseFloat(m.marginBottom)]);
+        const tops = kids.map(([top]) => top);
+        const bottoms = kids.map(([, bottom]) => bottom);
+        return {
+          deckBoxes: document.getElementById('evergreen')
+            .getClientRects().length,
+          above: Math.min(...tops) - box.top
+            - parseFloat(cs.borderTopWidth) - parseFloat(cs.paddingTop),
+          below: box.bottom - parseFloat(cs.borderBottomWidth)
+            - parseFloat(cs.paddingBottom) - Math.max(...bottoms),
+          oneLine: Math.max(...tops) < Math.min(...bottoms),
+        };
+      });
+      shapes.add(row.oneLine);
+      if (row.deckBoxes !== 0 || !(Math.abs(row.above) < 0.5)
+          || !(Math.abs(row.below) < 0.5)) {
+        loneLegs.push(w + 'px ' + JSON.stringify(row));
+      }
+    }
+    await lone.close();
+    if (shapes.size !== 2) {
+      loneLegs.unshift('the sweep never crossed the point where stamp'
+        + ' and Archive come to share one line');
+    }
+    ok(loneLegs.length === 0, 'a closed page whose family has no'
+       + ' archives draws its tombstone with no phantom row: at each'
+       + ' phone width swept from 320 to 400 the empty deck renders no'
+       + ' box and the row spans exactly the occupants it paints — '
+       + loneLegs.join('; '));
     await past.click('#evergreen .arc[data-to="weekly"]:last-child');
     await past.waitForFunction(() =>
       location.pathname === '/weekly'
@@ -3424,6 +4445,99 @@ async function bid(page, bidText) {
         - cellText) < 1;
     }), 'the closed page keeps the header-over-cell text axis: the'
        + ' hidden stars still hold their column');
+    /* Replicata (the 2026-12-01 designer round, item C): open a closed
+       round. Expectata: the frozen names read as RESULTS, not dead
+       inputs — no visible field boundary left around them (the frozen
+       auction name's own 07-19 treatment; the settled record's
+       shed-the-controls law) — while every name's text keeps the
+       header-over-cell axis under PARTICIPANTS and its row keeps the
+       one-line law (the boundary goes invisible, never away: its
+       width still holds both). Resultata: closed pages drew every
+       frozen name inside the live field's outline. */
+    const unboxed = await rec.evaluate(() => {
+      const alpha = (c) => {
+        const m = c.match(/(?:rgba\([^)]+,\s*|\/\s*)([\d.]+)\)\s*$/);
+        return m ? parseFloat(m[1]) : 1;
+      };
+      const textLeft = (e) => {
+        const r = document.createRange();
+        r.selectNode(e.firstChild);
+        return r.getBoundingClientRect().left;
+      };
+      const head = textLeft(document.querySelector('.th-person'));
+      const tiles = [...document.querySelectorAll('#tiles .tile')];
+      const bad = [];  // each failed leg names its row and its numbers
+      for (const t of tiles) {
+        const who = t.dataset.snym;
+        const cell = t.querySelector('.tile-name');
+        const cs = getComputedStyle(cell);
+        const box = cell.getBoundingClientRect();
+        const card = t.querySelector('.bid-card, .rebid textarea')
+          .getBoundingClientRect();
+        const inked = ['Top', 'Right', 'Bottom', 'Left'].filter((s) =>
+          !(cs['border' + s + 'Style'] === 'none'
+            || parseFloat(cs['border' + s + 'Width']) === 0
+            || alpha(cs['border' + s + 'Color']) === 0));
+        if (inked.length > 0) {
+          bad.push(who + ' boxed: ' + inked.map((s) =>
+            s + ' ' + cs['border' + s + 'Color']).join(', '));
+        }
+        const text = box.left + parseFloat(cs.borderLeftWidth)
+          + parseFloat(cs.paddingLeft);
+        if (!(Math.abs(text - head) < 1)) {
+          bad.push(who + ' text at ' + text + ', header at ' + head);
+        }
+        if (!(Math.abs(box.top - card.top) < 1
+              && Math.abs(box.height - card.height) < 1)) {
+          bad.push(who + ' name ' + box.top + '+' + box.height
+            + ' vs card ' + card.top + '+' + card.height);
+        }
+      }
+      return { rows: tiles.length, bad };
+    });
+    ok(unboxed.rows >= 2 && unboxed.bad.length === 0,
+       'a closed page draws its frozen names with NO field boundary,'
+       + ' each name still on the PARTICIPANTS text axis and level with'
+       + ' its one-line card — ' + JSON.stringify(unboxed));
+    /* ...and unboxed, a name cut short SAYS so (item C, the 2026-12-01
+       round). Replicata: close a round in which one name is longer
+       than a phone's name column, and open it at 390 on a touch
+       phone. Expectata: that frozen name is clipped at its column
+       (the fixture must clip, or this passes vacuously) and the cut
+       wears an ellipsis — a disabled field can't be scrolled to its
+       tail, and with no box around it a flush cut reads as the whole
+       name. Resultata pre-fix: the name stopped dead mid-letter at
+       the column's edge, no mark that anything followed. */
+    const LONGSNYM = 'abcdefghijklmnopqrst';  // the 20-char max
+    gas.handle({ action: 'add', slug: 'clipname', snym: LONGSNYM,
+      usid: 'usid-clip-long' });
+    gas.handle({ action: 'add', slug: 'clipname', snym: 'jo',
+      usid: 'usid-clip-jo' });
+    gas.handle({ action: 'bid', slug: 'clipname', snym: LONGSNYM,
+      usid: 'usid-clip-long', xbid: 'a' });
+    gas.handle({ action: 'bid', slug: 'clipname', snym: 'jo',
+      usid: 'usid-clip-jo', xbid: 'b' });
+    gas.handle({ action: 'reveal', slug: 'clipname' });
+    const clipPage = await makePage(browser, PHONE);
+    await clipPage.goto(BASE + '/clipname', { waitUntil: 'networkidle0' });
+    await clipPage.waitForFunction(() => document.getElementById('status')
+      .classList.contains('revealed'));
+    {
+      const cut = await clipPage.evaluate((n) => {
+        const i = document.querySelector(
+          '.tile[data-snym="' + n + '"] .rename input');
+        return { coarse: matchMedia('(pointer: coarse)').matches,
+                 frozen: i.disabled, value: i.value,
+                 overflow: getComputedStyle(i).textOverflow,
+                 scroll: i.scrollWidth, client: i.clientWidth };
+      }, LONGSNYM);
+      ok(cut.coarse && cut.frozen && cut.value === LONGSNYM
+         && cut.scroll > cut.client && cut.overflow === 'ellipsis',
+         'a frozen name longer than its column ends in an ellipsis on'
+         + ' a closed page, never a flush cut: ' + JSON.stringify(cut));
+    }
+    await shoot(clipPage, 'story-closed-name-ellipsis');
+    await clipPage.close();
     const openBg = await flo.evaluate(() =>
       getComputedStyle(document.body).backgroundColor);
     const closedBg = await rec.evaluate(() =>
@@ -3605,6 +4719,75 @@ async function bid(page, bidText) {
         .height >= 44),
       'the landing START pill meets the 44px thumb-target law on'
       + ' a phone');
+
+    /* ===== THE GRAYED REVEAL! SAYS WHY (the 2026-12-01 designer
+       round, item V). Replicata: open a two-seat auction on a phone
+       while one bid is still out. Expectata: the grayed REVEAL! shows
+       its reason in plain sight — a caption carrying exactly the tip
+       words the button already wears (dreev's copy, one source,
+       derived here from the DOM, never restated) — and the caption
+       leaves exactly when the gray does: none on the armed button,
+       none on the closed page. Resultata: the reason lived only in
+       data-tip, summoned by a hover or by a tap on a dead button —
+       and few people hover or tap a dead button to ask why it's dead,
+       least of all on a phone, so in practice the page never said
+       whom the auction was waiting on.
+       [amended for the 2026-12-01 review, dreev-approved round: this
+       Resultata used to say a phone NEVER learned the reason, as if a
+       dead button summoned no tip — false: story 5's control taps the
+       grayed REVEAL! on an isMobile + hasTouch phone and its tip
+       shows. The motive is who asks, not what a tap can summon.] */
+    gas.handle({ action: 'add', slug: 'saywhy', snym: 'ann',
+                 usid: 'usid-saywhy-ann' });
+    gas.handle({ action: 'add', slug: 'saywhy', snym: 'bob',
+                 usid: 'usid-saywhy-bob' });
+    gas.handle({ action: 'bid', slug: 'saywhy', snym: 'bob',
+                 usid: 'usid-saywhy-bob', xbid: 'two' });
+    const why = await makePage(browser, PHONE);
+    await why.goto(BASE + '/saywhy', { waitUntil: 'networkidle0' });
+    await why.waitForSelector('#tiles .tile.has-bid');
+    // the button's caption as RENDERED: the ::after's computed
+    // content, and its footprint — the same button re-measured with
+    // the tip lifted for one synchronous read (no event-loop turn,
+    // so nothing of the app's can see the gap) and put straight back
+    const caption = () => why.evaluate(() => {
+      const b = document.getElementById('reveal');
+      const after = getComputedStyle(b, '::after');
+      const tip = b.getAttribute('data-tip');
+      const h = b.getBoundingClientRect().height;
+      let bare = h;
+      if (tip !== null) {
+        b.removeAttribute('data-tip');
+        bare = b.getBoundingClientRect().height;
+        b.setAttribute('data-tip', tip);
+      }
+      return { coarse: matchMedia('(pointer: coarse)').matches,
+               disabled: b.disabled, tip, content: after.content,
+               grew: h - bare, line: parseFloat(after.fontSize),
+               fits: b.scrollWidth <= b.clientWidth
+                 && document.scrollingElement.scrollWidth <= innerWidth };
+    });
+    const waiting = await caption();
+    await claimRow(why, 'ann');
+    await bid(why, 'one');
+    await why.waitForFunction(() =>
+      !document.getElementById('reveal').disabled);
+    const armed = await caption();
+    await why.tap('#reveal');
+    await why.waitForFunction(() => document.getElementById('status')
+      .classList.contains('revealed'));
+    const closed = await caption();
+    ok(waiting.coarse && waiting.disabled && waiting.tip !== null
+       && waiting.content
+            === '"' + waiting.tip.replace(/["\\]/g, '\\$&') + '"'
+       && waiting.grew >= waiting.line && waiting.fits
+       && [armed, closed].every((c) =>
+            c.tip === null && c.content === 'none'),
+       'on a phone the grayed REVEAL! captions its own tip words in'
+       + ' plain sight — at least one real line, wrapped inside the'
+       + ' pill — and the caption leaves with the gray: none armed,'
+       + ' none closed: ' + JSON.stringify({ waiting, armed, closed }));
+    await why.close();
 
     ok(pageErrors.length === 0,
        'ZERO page errors across every story flow (the net catches'

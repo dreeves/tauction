@@ -6,11 +6,12 @@
 // from here, so edits here never break them.
 'use strict';
 
-// The auction-name LABEL's frozen-state tooltip (dreev's copy; its
-// editable-state sibling lives on the label in index.html). Once the
-// name commits, the field is the page's title and its URL — no
-// longer a place to type — and the label's tip flips to say so
-// rather than cluttering the UI with a second tip. Alea iacta est.
+// The committed name's tooltip (dreev's copy; its editable-state
+// sibling lives on the label in index.html). Once the name commits,
+// the name is the page's nameplate and its URL — no longer a place to
+// type — and the nameplate wears these words (since the 2026-12-01
+// round; before it, the label's tip flipped to them) rather than
+// cluttering the UI with a second tip. Alea iacta est.
 const nameStoneTip = `Name of this auction; also its URL`;
 
 // The star radio's tooltips: yours, locked yours, someone else's
@@ -38,6 +39,8 @@ const tooLateRemoveTip = (snym) => `Too late to remove @${snym}`;
 // The REVEAL button's tooltips — they explain the GRAY, nothing
 // else (armed and revealed wear none — dreev: obvious is obvious);
 // the resting page wears needTwoTip (the truth of an empty roster).
+// Since the 2026-12-01 round each also prints under the grayed
+// button as its caption (style.css, off the same data-tip).
 // the resting (unnamed-page) button: name first, then bidders
 const needNameTip = `Auction needs a name, then at least two bidders`;
 const needTwoTip = `Need at least two bidders`;
@@ -67,8 +70,8 @@ const closedLine = (stamp) => `Closed ${stamp}`;
 
 // The Archive control beside the Closed line (dreev's copy): one
 // click renames this closed auction to its numbered archive slug
-// and the URL is reborn as a fresh auction, blub pointing at the
-// archive
+// and the URL is reborn as a fresh auction, its blub riding along
+// unchanged (the kill-the-pointer ruling, 2026-08-09)
 const archiveCopy = `Archive`;
 
 const archivedTip = `Can't archive an archive`;

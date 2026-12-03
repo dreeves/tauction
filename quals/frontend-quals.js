@@ -500,7 +500,11 @@ const Z_LADDER = {
   '.fete': 5,                // the SOLD stamp moment
   '#banner': 4,              // ambient news over content
   '.gavel': 2,               // the busy sign over the veiled ledger
-  '.corner': 2,              // share/help float over the slug card
+  '.corner': 2,              // share/help float over the first block
+                             // [amended for the 2026-12-01 designer round,
+                             // item T, dreev-approved: was "the slug
+                             // card", which a named page's nameplate now
+                             // replaces]
   '#status::before': 1,      // the busy veil, under the gavel
 };                           // (the confetti canvas is fired at
                              // zIndex 5: above the page, below the
@@ -612,8 +616,92 @@ const contrast = (a, b) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 // the tokens whose job is to be colorLESS chrome; the identity colors
-// (accent, star, wood, ok, err, glow, shimmer) carry hue on purpose
+// (accent, star, wood, ok, err, glow, shimmer, closed) carry hue on
+// purpose [amended for the 2026-12-01 designer round, items P and K,
+// dreev-approved: closed joined — the closed page's own paper,
+// parchment in light and amber in dark, hued after the star]
 const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
+// OKLab, Björn Ottosson's perceptual space
+// (bottosson.github.io/posts/oklab): the surface and weather laws
+// below (the 2026-12-01 designer round) measure DISTANCE in it, where
+// the WCAG ratio above sees luminance alone. A token with alpha is
+// judged as PAINTED — composited over the paper it lands on, in gamma
+// sRGB, the way the browser blends it.
+const oklab = (rgb) => {
+  const [r, g, b] = rgb.map(srgbLin);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+          1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+          0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+};
+const deltaE = (x, y) => {
+  const [p, q] = [oklab(x), oklab(y)];
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+};
+// a token as painted on a paper: its color at its own alpha (rgba's
+// fourth number; opaque otherwise), composited over the paper
+const paintedOn = (val, paper) => {
+  const f = (val.match(/rgba?\(([^)]*)\)/) || [])[1];
+  const a = f && f.split(',').length === 4 ? Number(f.split(',')[3]) : 1;
+  return tokenColors(val)[0].map((c, i) => a * c + (1 - a) * paper[i]);
+};
+// what one stylesheet color expression paints in a theme: a token, or
+// an srgb color-mix of two — the only shapes style.css speaks for the
+// paints judged below. Anything else THROWS: a paint this can't read
+// is never judged as something it isn't. [amended for the 2026-12-01
+// review, dreev-approved round: a token reads only when its value is
+// ONE opaque color (#rgb, #rrggbb, or a three-part rgb()). Its alpha
+// used to drop silently: tokenColors keeps three channels, so a
+// translucent token (dark --err-bg, Primer's 10%-alpha #f851491a)
+// would have been judged as its solid color. It paints differently on
+// every paper and this reads no paper (paintedOn is the compositor),
+// so it throws now; no caller needs compositing]
+const paintOf = (theme, expr) => {
+  const tok = expr.match(/^var\(--([\w-]+)\)$/);
+  if (tok) {
+    if (!(tok[1] in PALETTE[theme])) {
+      throw new Error('the ' + theme + ' theme has no --' + tok[1]);
+    }
+    const val = PALETTE[theme][tok[1]];
+    if (!/^\s*(?:#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*\))\s*$/i
+        .test(val)) {
+      throw new Error('paintOf reads a token only as one opaque color,'
+        + ' but the ' + theme + ' --' + tok[1] + ' is ' + val);
+    }
+    return tokenColors(val)[0];
+  }
+  const mix = expr.match(
+    /^color-mix\(in srgb, (var\(--[\w-]+\)) ([\d.]+)%, (var\(--[\w-]+\))\)$/);
+  if (!mix) throw new Error('paintOf cannot read: ' + expr);
+  const [a, b, p] =
+    [paintOf(theme, mix[1]), paintOf(theme, mix[3]), Number(mix[2]) / 100];
+  return a.map((c, i) => p * c + (1 - p) * b[i]);
+};
+// every value prop is declared with, across the rules whose selector
+// is exactly sel (comments stripped; media-nested rules included)
+const declsOf = (sel, prop) => {
+  const out = [];
+  const flat = STYLE_CSS.replace(/\/\*[^]*?\*\//g, '');
+  for (const m of flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (m[1].trim().replace(/\s+/g, ' ') !== sel) continue;
+    for (const d of m[2].split(';')) {
+      const i = d.indexOf(':');
+      if (i > 0 && d.slice(0, i).trim() === prop) {
+        out.push(d.slice(i + 1).trim());
+      }
+    }
+  }
+  return out;
+};
+// the grounds a card stands on, per theme: the open page and the
+// closed weather, the latter exactly as body.revealed paints it
+const closedPaint = declsOf('body.revealed', 'background-color');
+const groundsOf = (theme) => ({
+  page: tokenColors(PALETTE[theme].bg)[0],
+  closed: paintOf(theme, closedPaint[0]),
+});
 
 (async () => {
   let timeoutFailed = false;
@@ -703,6 +791,216 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
          && Object.keys(zFound).every((k) => zFound[k] === Z_LADDER[k])),
      'every z-index in style.css sits declared on the ladder: '
        + JSON.stringify(zFound));
+
+  /* --- the palette fence, part two: surfaces, weather, small inks ---
+     Replicata (the 2026-12-01 designer round, item P, dreev-approved):
+     open any page, either theme. Expectata: the cards stand off their
+     ground as SURFACES, not just as 3px outlines. Resultata pre-fix:
+     #fff cards on #eaf4ff (and #16233c on #0e1a2e) sat OKLab ΔE .041
+     apart (the round's critique counted 94% of the viewport near-
+     white), the outlines doing all the figure-ground work. Judged on
+     every ground a card stands on: the open page and the closed
+     weather. (The first pin is the SPOT fence the rest lean on: one
+     rule paints the weather.) */
+  ok(closedPaint.length === 1,
+     'body.revealed paints the closed weather in exactly one place: '
+     + JSON.stringify(closedPaint));
+  {
+    const flat = [];
+    for (const theme of Object.keys(PALETTE)) {
+      const card = tokenColors(PALETTE[theme].card)[0];
+      for (const [name, ground] of Object.entries(groundsOf(theme))) {
+        const d = deltaE(ground, card);
+        if (d < 0.08) flat.push(theme + ' ' + name + ' ' + d.toFixed(3));
+      }
+    }
+    ok(flat.length === 0,
+       'the cards stand off every ground they sit on, both themes'
+       + ' (OKLab ΔE >= .08 from --card): ' + flat.join(', '));
+  }
+  /* Replicata (item P): the same pages. Expectata: the dot grid stays
+     TEXTURE, at most half as far from its ground as the cards are —
+     quieter than the structure it sits behind. Resultata pre-fix: the
+     cyan dots sat ΔE .051 from the page, louder than the cards' own
+     .041 step: the texture outranked the structure. */
+  {
+    const loud = [];
+    for (const theme of Object.keys(PALETTE)) {
+      const card = tokenColors(PALETTE[theme].card)[0];
+      for (const [name, ground] of Object.entries(groundsOf(theme))) {
+        const dot = deltaE(paintedOn(PALETTE[theme].grid, ground), ground);
+        const step = deltaE(ground, card);
+        if (dot > step / 2) {
+          loud.push(theme + ' ' + name + ' dots ' + dot.toFixed(3)
+            + ' vs step ' + step.toFixed(3));
+        }
+      }
+    }
+    ok(loud.length === 0,
+       'the dot grid whispers under the structure: its dots sit at'
+       + ' most half as far from their ground as the cards do (OKLab):'
+       + ' ' + loud.join(', '));
+  }
+  /* Replicata (item K, dreev-approved): close an auction in dark mode,
+     then read the footer on the weather. Expectata: the ink laws the
+     open papers keep (fg >= 7:1, muted >= 4.5:1) hold on the closed
+     page too, both themes. Resultata pre-fix: the dark weather,
+     color-mix(--bg 72%, --star), came out olive #51492f and muted
+     read 3.60:1 on it — the fence judged only --bg and --card. */
+  {
+    const dim = [];
+    for (const theme of Object.keys(PALETTE)) {
+      const closed = groundsOf(theme).closed;
+      const on = (name) =>
+        contrast(tokenColors(PALETTE[theme][name])[0], closed);
+      if (on('fg') < 7) dim.push(theme + ' --fg ' + on('fg').toFixed(2));
+      if (on('muted') < 4.5) {
+        dim.push(theme + ' --muted ' + on('muted').toFixed(2));
+      }
+    }
+    ok(dim.length === 0,
+       'ink contrast holds on the closed weather too, both themes'
+       + ' (fg >= 7:1, muted >= 4.5:1): ' + dim.join(', '));
+  }
+  /* Replicata (item K's guard — a fence, green on both sides of the
+     round): close an auction, either theme. Expectata: the closed
+     weather stays DECISIVE (dreev 2026-08-10: "closed vs open was too
+     subtle") — never nearer the open page than the light parchment
+     he ratified that day, OKLab ΔE .088. Resultata (what it guards
+     against): a near-miss palette, e.g. the deeper --bg landing under
+     the old color-mix weather (ΔE .086, khaki), which the story
+     suite's open-vs-closed pins, comparing strings, sail past. */
+  {
+    const subtle = [];
+    for (const theme of Object.keys(PALETTE)) {
+      const { page, closed } = groundsOf(theme);
+      if (deltaE(page, closed) < 0.088) {
+        subtle.push(theme + ' ' + deltaE(page, closed).toFixed(3));
+      }
+    }
+    ok(subtle.length === 0,
+       'the closed weather stays decisive in both themes (OKLab ΔE'
+       + ' >= .088 from the open page, the 08-10 parchment): '
+       + subtle.join(', '));
+  }
+  /* Replicata (item K): open any auction in dark mode and look under a
+     card, a corner chip, or your own bid field. Expectata: the
+     arcade's hard drop reads as an EDGE on every paper it lands on
+     (the story suite's visible-edge law already measures it as one).
+     Resultata pre-fix: dark --pop, 55% black, composited to #060c15
+     on the page — ΔE .070, the signature shadow sunk into the
+     ground. */
+  {
+    const sunk = [];
+    for (const theme of Object.keys(PALETTE)) {
+      const papers = { ...groundsOf(theme),
+                       card: tokenColors(PALETTE[theme].card)[0] };
+      for (const [name, paper] of Object.entries(papers)) {
+        const d = deltaE(paintedOn(PALETTE[theme].pop, paper), paper);
+        if (d < 0.08) sunk.push(theme + ' on ' + name + ' ' + d.toFixed(3));
+      }
+    }
+    ok(sunk.length === 0,
+       'the hard --pop shadow reads on every paper it lands on, both'
+       + ' themes (OKLab ΔE >= .08 from that paper): ' + sunk.join(', '));
+  }
+  /* Replicata (item S, dreev-approved): claim a seat and look at your
+     lit star on its card. Expectata: the rim — the star's whole
+     silhouette, since the gold fill reads 1.75:1 on white — meets
+     WCAG 1.4.11's 3:1 non-text floor on --card in both themes (its
+     own comment's aim: "gold dark enough to hold the silhouette on
+     white cards"). Resultata pre-fix: #c98a00 read 2.95:1 on white. */
+  {
+    const faint = Object.keys(PALETTE).filter((theme) => contrast(
+      tokenColors(PALETTE[theme]['star-rim'])[0],
+      tokenColors(PALETTE[theme].card)[0]) < 3);
+    ok(faint.length === 0,
+       "the lit star's rim holds its silhouette at 3:1 on --card, both"
+       + ' themes (WCAG 1.4.11): ' + faint.join(', '));
+  }
+  /* Replicata (the 2026-12-01 review): in dark mode, collide a blub
+     save with a rival's and read the war dialog's mine-wins button
+     (.warbtn.mine), the smallest error ink on card paper (the ×'s
+     hover red is the same token on the ledger card). Expectata:
+     --err-fg reads WCAG AA 4.5:1 on --card in both themes. Resultata
+     pre-fix: the round lifted the dark card from #16233c (4.68:1) to
+     #18273c, where Primer's verbatim #f85149 read 4.49:1, and no
+     palette law judged the error ink. */
+  {
+    const faint = [];
+    for (const theme of Object.keys(PALETTE)) {
+      const c = contrast(paintOf(theme, 'var(--err-fg)'),
+                         paintOf(theme, 'var(--card)'));
+      if (c < 4.5) faint.push(theme + ' ' + c.toFixed(2));
+    }
+    ok(faint.length === 0,
+       'the error ink keeps AA on card paper, both themes (--err-fg on'
+       + " --card >= 4.5:1: the war dialog's .warbtn.mine and every"
+       + ' error ink on a card): ' + faint.join(', '));
+  }
+  /* Replicata (item S): hover a pill — SUBMIT AS, SAVE, ADD
+     PARTICIPANT, or DISCARD. Expectata: its label keeps AA on the
+     hover paper, both themes. Resultata pre-fix: accent on
+     --accent-soft read 4.15:1 in light. The pair is READ from the
+     rules, so a re-inked pill or a new hover paper is judged without
+     touching this qual. [amended for the 2026-12-01 review,
+     dreev-approved round: the label said "every .go pill"; the true
+     scope is the .go pills whose hover changes their PAPER, read from
+     three exact selectors (.go:hover:not(:disabled)'s background, .go's
+     and .go.discard's color), so "re-inked" means re-inked there. Each
+     source must now yield a declaration on its own: one moved to
+     another selector reads as none, which the old check on the
+     concatenation let hide behind the other source. Not judged here:
+     START (.field .go), the armed REVEAL! and .copy, which hover by
+     brightness() filter, not by paper, and the war dialog's .warbtn
+     pills, which hover onto a paper but are no .go] */
+  {
+    const sources = {
+      '.go:hover:not(:disabled) background':
+        declsOf('.go:hover:not(:disabled)', 'background'),
+      '.go color': declsOf('.go', 'color'),
+      '.go.discard color': declsOf('.go.discard', 'color'),
+    };
+    const unread = Object.keys(sources).filter((k) => !sources[k].length);
+    const papers = sources['.go:hover:not(:disabled) background'];
+    const inks = sources['.go color'].concat(sources['.go.discard color']);
+    const faint = [];
+    for (const theme of Object.keys(PALETTE)) {
+      for (const p of papers) {
+        for (const i of inks) {
+          const c = contrast(paintOf(theme, i), paintOf(theme, p));
+          if (c < 4.5) {
+            faint.push(theme + ' ' + i + ' on ' + p + ' ' + c.toFixed(2));
+          }
+        }
+      }
+    }
+    ok(unread.length === 0 && faint.length === 0,
+       'every .go pill whose hover changes its paper keeps its label AA'
+       + ' on that paper, both themes (WCAG 4.5:1), every source read'
+       + ' on its own; unread: [' + unread.join(', ') + '], faint: ['
+       + faint.join(', ') + ']');
+  }
+  /* Replicata (item B, dreev-approved): look at a sealed auction
+     where bob hasn't bid, mid-breath. Expectata: an awaited name
+     breathes in INK — every stop of breathe-ink a NEUTRAL token —
+     because hue is status on this page: the emerald says GO and
+     bid-in. Resultata pre-fix: the breath peaked at --accent, OKLab
+     .031 from --ok-fg's bid-in green (light; .072 in dark), so every
+     waiting row read "done" at the top of its breath. */
+  {
+    const kf = STYLE_CSS.replace(/\/\*[^]*?\*\//g, '').match(
+      /@keyframes breathe-ink\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/);
+    const stops = kf
+      ? [...kf[1].matchAll(/[{;]\s*color:\s*([^;}]+)/g)]
+          .map((m) => m[1].trim())
+      : [];
+    const hued = stops.filter((v) =>
+      !NEUTRAL_TOKENS.some((n) => v === 'var(--' + n + ')'));
+    ok(stops.length >= 2 && hued.length === 0,
+       'awaiting names breathe in neutral ink, never a status hue:'
+       + ' breathe-ink stops ' + JSON.stringify(stops));
+  }
   /* --- installable: a real manifest, with the gavel as the icon ------- */
   const MANIFEST = JSON.parse(
       fs.readFileSync(path.join(REPO, 'manifest.json'), 'utf8'));
@@ -716,6 +1014,20 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
           fs.existsSync(path.join(REPO, i.src.replace(/^\//, '')))),
      'manifest.json: a standalone app whose every icon file exists'
      + " (dreev's Android install was manifest-less Chrome fallback)");
+  /* Replicata (item P's guard — a SPOT fence, green on both sides of
+     the round, which deepened the light --bg): install the app, then
+     move the palette. Expectata: the installed app's splash and title
+     bar wear the page's own paper; the manifest cannot read a CSS
+     token, so this pins the one copy it must keep. Resultata (what it
+     guards against): a manifest left behind when the palette moves
+     flashes the old paper at every launch. */
+  ok(['background_color', 'theme_color'].every((k) =>
+       String(tokenColors(String(MANIFEST[k]))[0])
+         === String(tokenColors(PALETTE.light.bg)[0])),
+     'manifest.json background_color and theme_color are the light'
+     + ' --bg, wherever the palette moves it: '
+     + MANIFEST.background_color + ' / ' + MANIFEST.theme_color
+     + ' vs ' + PALETTE.light.bg);
   ok(INDEX_HTML.includes('rel="manifest"'),
      'index.html links the manifest');
   /* --- link previews, the static tier (dreev chose (a): crawlers
@@ -764,6 +1076,29 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
      && row(hiddenBootDoc, 'ann') === null,
      'an uncached hidden boot spends no state API call and renders no'
        + ' unobserved snapshot');
+  /* Replicata (item V, the 2026-12-01 designer round, dreev-approved):
+     the same named page, held before its first state read (the grayed
+     REVEAL!'s tip now also prints under it as a caption). Expectata:
+     a NAMED arrival never captions the unnamed page's name-first
+     words — the page has a name — so held before its first render,
+     the grayed REVEAL!'s data-tip (the caption's source) and its
+     aria-label each differ from needNameTip. That inequality is all
+     this reads: whatever else the button wears there, or whether it
+     wears nothing, is not judged. Resultata pre-fix: wireUp's resting
+     stamp, the UNNAMED page's truth, stood on the named page for the
+     whole arrival read — nothing erased it until a render.
+     [amended for the 2026-12-01 review, dreev-approved round: the
+     Expectata promised the button "wears no tip at all there", which
+     the assertion never checked; it now states exactly what is
+     checked, the assertion untouched] */
+  {
+    const rv = hiddenBootDoc.getElementById('reveal');
+    ok(rv.getAttribute('data-tip') !== STR.needNameTip
+       && rv.getAttribute('aria-label') !== STR.needNameTip,
+       'a named arrival never wears the name-first tip: held before its'
+       + ' first render, the grayed REVEAL! carries it neither as its'
+       + ' tip (the caption) nor as its accessible name');
+  }
   setVisibility(dHiddenBoot, 'visible');
   await until(() => row(hiddenBootDoc, 'ann') !== null);
   ok(hiddenBootCalls() === hiddenBootBefore + 1,
@@ -2289,12 +2624,18 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
   let dom = await makePage('/?api=' + API_URL);
   let doc = dom.window.document;
   ok(dom.window.location.pathname === '/', 'a bare visit stays at /');
+  // [amended for the 2026-12-01 designer round, item V, dreev-approved
+  // (this note added by the 2026-12-01 review): the label's tail was
+  // "the resting stamp needs no branch". The stamp left wireUp's
+  // unconditional line for init's existing unnamed leg, so a named
+  // page never captions it: it rides a branch now, none of its own]
   ok(doc.getElementById('reveal').disabled
      && doc.getElementById('reveal').getAttribute('data-tip')
           === STR.needNameTip,
      "the unnamed page's padlock is gray with dreev's"
      + ' name-first tip (it once rested on the HTML\'s "Reveal'
-     + ' bids!" — the resting stamp needs no branch)');
+     + ' bids!" — the resting stamp rides init\'s existing unnamed'
+     + ' leg, no branch of its own)');
   ok(!apiCalls.some((c) => c.action === 'fresh'),
      'no fresh-name round trip: particle names are gone');
   ok(doc.activeElement === doc.getElementById('slug')
@@ -2327,12 +2668,43 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
      itself without cluttering the UI with a NEW tooltip (dreev's
      call, retiring the input's own alea-iacta-est tip): the field
      sheds its box (CSS) and the LABEL's existing tip flips to the
-     committed-name copy — the name is the URL now, not a field. */
+     committed-name copy — the name is the URL now, not a field.
+     [amended for the 2026-12-01 designer round, item T, dreev-approved:
+     the naming card, label and all, retires once named and the name
+     stands as the page's nameplate, which wears the committed-name
+     copy from birth (still no NEW tooltip: the same words moved with
+     the name); was the label's tip flipping] */
   ok(!doc.getElementById('slug').hasAttribute('data-tip')
-     && doc.querySelector('label[for="slug"]').getAttribute('data-tip')
+     && doc.getElementById('nameplate')?.textContent === 'fresh-1'
+     && doc.getElementById('nameplate')?.getAttribute('data-tip')
           === STR.nameStoneTip,
-     "the committed name's label flips to the frozen-state copy; the"
-     + ' input itself hosts no tip');
+     'the committed name stands as the nameplate, wearing the'
+     + ' frozen-state copy (item T moved it off the label, which'
+     + ' leaves with its card); the input itself hosts no tip');
+  /* Replicata (item T, the 2026-12-01 designer round, dreev-approved):
+     name an auction (the typed road). Expectata: main gains ONE
+     heading of its own — an h1 outside the blub's rendered markdown,
+     whose own "# " lines are real h1s — reading the slug, so its
+     accessible name is the name itself (no aria-label: the tip rides
+     data-tip ONLY, in the committed-name words), tap-focusable for
+     that tip but no tab stop (the naming label's precedent).
+     Resultata pre-fix: main held no heading of its own — the name
+     lived in a disabled input. (jsdom computes no accessible names,
+     so the proxy is the text plus the absence of every attribute
+     that would override it.) */
+  {
+    const heads = [...doc.querySelectorAll('main h1')]
+      .filter((h) => !h.closest('#descview'));
+    ok(heads.length === 1
+       && heads[0].textContent === 'fresh-1'
+       && heads[0].getAttribute('data-tip') === STR.nameStoneTip
+       && !heads[0].hasAttribute('aria-label')
+       && !heads[0].hasAttribute('aria-labelledby')
+       && heads[0].tabIndex === -1,
+       'a named page has ONE h1 of its own in main, reading the slug,'
+       + ' its tip in data-tip only (the accessible name stays the'
+       + ' name), tap-focusable but no tab stop');
+  }
   ok(!doc.getElementById('roster-input').disabled
      && !doc.getElementById('status').classList.contains('stale'),
      'the named ledger wakes: + row live, gray gone');
@@ -3123,11 +3495,13 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
      + ' wandering off must not irreversibly name the auction');
   commitName(dPause);
   await until(() => dPause.window.location.pathname === '/pizzanight');
+  // [amended for the 2026-12-01 designer round, item T, dreev-approved:
+  // the commit's visible change is the name standing as the page's
+  // nameplate; was the label's tip flipping]
   ok(pauseDoc.getElementById('slug').disabled
-     && pauseDoc.querySelector('label[for="slug"]')
-          .getAttribute('data-tip') === STR.nameStoneTip,
+     && pauseDoc.getElementById('nameplate')?.textContent === 'pizzanight',
      'Enter commits deliberately: the name takes, the field freezes,'
-     + ' the label tip flips');
+     + ' the name stands as the nameplate');
 
   /* --- 1f. the tab wears the auction's name and its state of play ------
      Replicata: open /alpha and /beta in two tabs, bid in both, come
@@ -3352,11 +3726,15 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
   /* --- 2. alice sets up /tau and bids in place; her bid stays visible --- */
   dom = await makePage('/tau?api=' + API_URL);
   doc = dom.window.document;
+  // [amended for the 2026-12-01 designer round, item T, dreev-approved:
+  // the arrival's name stands as the nameplate in the committed-name
+  // words; was the label's tip flipped to match]
   ok(doc.getElementById('slug').disabled
-     && doc.querySelector('label[for="slug"]').getAttribute('data-tip')
+     && doc.getElementById('nameplate')?.textContent === 'tau'
+     && doc.getElementById('nameplate')?.getAttribute('data-tip')
           === STR.nameStoneTip,
-     'arriving by URL: the name is set in stone here too, the label'
-     + ' tip flipped to match');
+     'arriving by URL: the name is set in stone here too, standing as'
+     + ' the nameplate in the committed-name words');
   type(dom, 'roster-input', 'Alice!');
   ok(doc.getElementById('roster-input').value === 'alice',
      'name sanitized while typing');
@@ -6090,7 +6468,11 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
      are tabbable, per convention; only the auction LABEL keeps
      tabindex -1 (focusable for tap-tips, never a stop — a label is
      not a control). This is a structural fence: it sweeps every
-     button and link on a live page, built rows included. ----------- */
+     button and link on a live page, built rows included.
+     [amended for the 2026-12-01 designer round, item T, dreev-approved:
+     the nameplate joins the label under the same law — a heading is no
+     control either — so "only" now means the word-hosts, those
+     two] ----------- */
   const dTab = await makePage('/taborder?api=' + API_URL);
   addName(dTab, 'tia');
   await settled(dTab);
@@ -6108,10 +6490,15 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
   ok(dTab.window.document.querySelector(
        '.tile[data-snym="tia"] .rebid textarea').tabIndex === 0,
      'your own bid editor included');
+  // [amended for the 2026-12-01 review, dreev-approved round: the label
+  // said "the auction label alone stays out of the ring", but item T's
+  // nameplate is tabindex -1 too (pinned by the one-h1 qual in section
+  // 1), and this assertion reads the auction label only]
   ok(dTab.window.document.querySelector('label[for="slug"]')
        .tabIndex === -1,
-     'the auction label alone stays out of the ring: tap-focusable'
-     + ' for its tip, but not a control');
+     'the auction label stays out of the ring (as does the nameplate,'
+     + ' pinned by the one-h1 qual): tap-focusable for its tip, but not'
+     + ' a control');
   // THE COMMIT-BUTTON FENCE (dreev, after the auction name turned
   // up buttonless: consistency by construction, not by remembering):
   // every text field in the app sits in a wrapper that carries its
@@ -7054,13 +7441,16 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
     await settled(domA);
   }
   const annRow = tiles(domA.window.document, '.has-bid')[0];
+  // [amended for the 2026-12-01 review, dreev-approved round: the label
+  // said "the row's own 0.4rem", but item R made the row gap 0.75rem;
+  // the law is the gap, whatever it measures]
   ok(annRow.querySelector('.bid-card').style.boxShadow
        .includes('10px 10px')
      && annRow.querySelector('.bid-card').style
           .getPropertyValue('--stack') === '10px',
      'six submissions = five sheets, uncapped: the pile IS the'
      + " disinducement — and --stack mirrors the spread so the"
-     + " gutter below it stays the row's own 0.4rem");
+     + " gutter below it stays the row's own gap");
   // (subs superscript shelved 2026-07-15)
   // ok(annRow.querySelector('.tile-subs').textContent === '6',
   //    'counter keeps the exact count past the cap');
@@ -8102,6 +8492,14 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
        + " (dreev's kill-the-pointer ruling)");
     ok(doc.getElementById('slug').value === 'evrgrn',
        'the URL and name never moved: the slug is evergreen');
+    /* Replicata (item T, the 2026-12-01 designer round, dreev-approved):
+       archive a closed auction, the page reborn in place. Expectata:
+       the page's nameplate still reads the evergreen slug — the
+       rebirth changes the round, never the name. Resultata pre-fix:
+       no nameplate existed. */
+    ok(doc.getElementById('nameplate')?.textContent === 'evrgrn',
+       'and the nameplate never moved either: the reborn page still'
+       + ' names itself by its evergreen slug');
     await until(() =>
       doc.querySelectorAll('#evergreen .arc').length === 3);
     {
@@ -8169,6 +8567,14 @@ const NEUTRAL_TOKENS = ['bg', 'card', 'fg', 'muted', 'border', 'grid', 'pop'];
     ok(dom5.window.document.getElementById('slug').value === arcSlug,
        'an uppercased archive URL loads the archive, lowercased —'
        + ' case tolerance is total, base and suffix alike');
+    /* Replicata (item T): open an archive by its URL, and again by the
+       URL shouted. Expectata: the nameplate reads the archive's whole
+       lowercased slug, suffix and all — the same name the field
+       holds. Resultata pre-fix: no nameplate existed. */
+    ok([doc2, dom5.window.document].every((d) =>
+         d.getElementById('nameplate')?.textContent === arcSlug),
+       'an archive page nameplates itself by its whole archive slug,'
+       + ' lowercased, suffix and all, by URL and by shouted URL');
 
     // the grammar, client-side
     const dom3 = await makePage('/dash-ok');

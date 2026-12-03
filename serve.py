@@ -40,8 +40,17 @@ class PagesHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
 
 
+class PagesServer(http.server.ThreadingHTTPServer):
+    # socketserver's default listen backlog is 5. A page load opens a
+    # burst of parallel connections (Chrome 158 more than ever), and
+    # macOS refuses or resets whatever overflows the backlog -- a page
+    # then loses stringles.js or app.js at random. serve-quals pins
+    # the burst.
+    request_queue_size = 128
+
+
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
 handler = functools.partial(PagesHandler, directory=str(ROOT))
 print(f'serving {ROOT} at http://localhost:{port}/ '
       '(with GitHub-Pages-style index.html fallback on misses)')
-http.server.ThreadingHTTPServer(('', port), handler).serve_forever()
+PagesServer(('', port), handler).serve_forever()

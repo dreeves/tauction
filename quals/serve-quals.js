@@ -139,6 +139,39 @@ function ok(cond, label) {
     ok(r.status === 404 && (await r.text()).includes('id="slug"'),
        'arbitrary misses serve the app too');
 
+    /* THE BURST (2026-12-01). Replicata: Chrome 158 loads the app
+       from serve.py — index.html, style.css, four vendor scripts,
+       stringles.js, app.js, font, icons — over a burst of parallel
+       connections, several browser contexts at once in the story
+       suite. Expectata: every file arrives. Resultata: socketserver's
+       default listen backlog is 5; macOS refuses or resets the
+       overflow, so a page now and then lost stringles.js or app.js
+       (ERR_CONNECTION_RESET / ERR_SOCKET_NOT_CONNECTED), died on
+       "needNameTip is not defined", and the story suite went red at
+       a different scene every run (6 of 30 reload loops). Fresh
+       sockets on purpose (agent: false): a pooled client would
+       queue politely and never exercise the backlog. */
+    const http = require('http');
+    const get = (p) => new Promise((res) => {
+      const req = http.get({ host: 'localhost', port: PORT, path: p,
+                             agent: false }, (rs) => {
+        rs.resume();
+        rs.on('end', () => res(rs.statusCode));
+        rs.on('error', (e) => res(e.code));
+      });
+      req.on('error', (e) => res(e.code));
+    });
+    const burst = [];
+    for (let round = 0; round < 3; round++) {
+      burst.push(...await Promise.all(Array.from({ length: 64 },
+        (_, i) => get(i % 2 ? '/style.css' : '/app.js'))));
+    }
+    const dropped = burst.filter((s) => s !== 200);
+    ok(dropped.length === 0,
+       'a burst of 64 simultaneous connections is answered in full,'
+       + ' three rounds running (dropped: ' + dropped.length + ' — '
+       + [...new Set(dropped)].join(', ') + ')');
+
     console.log('serve-quals: all ' + passed + ' assertions passed');
   } finally {
     server.kill();

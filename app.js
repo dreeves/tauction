@@ -335,10 +335,13 @@ async function locate() {
 let hoverHost = null;  // [data-tip] element under the pointer, if any
 let focusHost = null;  // [data-tip] element holding focus, if any
 
-// An icon-only control (the ×) — or a control whose label doesn't
-// say why it's gray (the REVEAL button) — leans on its tooltip as
-// accessible context: one stamp writes both, and the two can never
-// drift apart (the name-audit story qual patrols this).
+// An ICON-ONLY control (the ×, the pencil, the deck's arrows) leans
+// on its tooltip as its accessible name: one stamp writes both, and
+// the two can never drift apart (the name-audit story qual patrols
+// this). A control with printed words keeps them as its name (WCAG
+// 2.5.3, label in name; dreev's sign-off, 2026-12-02), so the REVEAL
+// button stamps its tip as data-tip alone: its gray caption prints
+// the words, and the name is "REVEAL!" plus that caption.
 function setTip(node, words) {
   node.setAttribute('data-tip', words);
   node.setAttribute('aria-label', words);
@@ -362,8 +365,9 @@ async function showTip() {
   tip.hidden = false;
   const pos = await FloatingUIDOM.computePosition(host, tip, {
     // disclosed if: ledger hosts tip RIGHTWARD — the rows' pitch
-    // leaves ~3px below a star's box, so a bottom tip sat in the
-    // NEXT row's lap reading as its caption (the critic's
+    // leaves only the row gap below a star's box (~3px then, 14px
+    // since the 2026-12-02 rhythm, still far less than a tip), so a
+    // bottom tip sat in the NEXT row's lap reading as its caption (the critic's
     // proximity complaint); everything else keeps bottom-start
     placement: host.closest('.tiles') ? 'right-start'
                                       : 'bottom-start',
@@ -1505,12 +1509,14 @@ function renderStatus() {
   // the tip explains the GRAY, nothing else: an armed button's
   // REVEAL! is its own offer (dreev killed the redundant 'Reveal
   // bids') and the Closed stamp its own receipt — and the visible
-  // label is the accessible name, so the stamped aria-label goes too
+  // label is the accessible name. Since the 2026-12-01 round the tip
+  // also prints as the gray button's caption (CSS off data-tip), so
+  // dropping it drops both; data-tip alone, never setTip's aria-label,
+  // so the printed REVEAL! stays in the spoken name (label in name).
   if (ready || state.revealed) {
     $('reveal').removeAttribute('data-tip');
-    $('reveal').removeAttribute('aria-label');
   } else {
-    setTip($('reveal'),
+    $('reveal').setAttribute('data-tip',
       seats.length === 0 ? needTwoTip
       : seats.length === 1 ? needOneMoreTip
       : waitingTip(listed));
@@ -1961,7 +1967,7 @@ function updateRow(t, seat, b, mine, known, locked) {
   const stackShadow = sheets.concat('var(--lift)').join(', ');
   // the sheets are INK the flex gap cannot see: hand the row back
   // exactly the spread they eat, so the gutter below a stacked card
-  // stays the same 0.4rem however tall the pile grows (ZOI: the
+  // stays the same row gap however tall the pile grows (ZOI: the
   // count is uncapped, so the compensation must scale with it).
   // Reported as a CSS variable, not a margin: on YOUR row the pop
   // already inks 4px below the box, and the sheets only reach past
@@ -2804,6 +2810,12 @@ function virginState(a) {
 // + row's post-reveal retirement is wholly CSS's
 // (#status.revealed .addrow), both directions — the archive
 // rebirth un-reveals it back into view with no JS hand on it.
+// The nameplate's words derive here too (the 2026-12-01 round): the
+// name it shows is slug itself, and body.unnamed swaps it with the
+// naming card (CSS), so the two can never disagree. One provisional
+// writer precedes this owner: index.html's inline cold-paint guess
+// (the bare / is unnamed), which only shapes the first paint before
+// app.js arrives; this function overwrites it at boot either way.
 function syncNamed() {
   const idle = slug === '';
   document.body.classList.toggle('unnamed', idle);
@@ -2811,6 +2823,7 @@ function syncNamed() {
   $('roster-input').disabled = idle;
   $('descedit').disabled = idle;
   $('share').disabled = idle;
+  $('nameplate').textContent = slug;
 }
 
 // Typed names CREATE auctions; joining an existing one is by URL or
@@ -2845,12 +2858,10 @@ async function switchAuction(a) {
     $('slug').disabled = true;   // ...and NAMES ARE CHOSEN ONCE
                                   // (dreev): the field's one job is
                                   // done; the URL is the navigation
-    // the dead field explains itself (dreev's glitch report: mid-
-    // blub he clicked the name and nothing happened) — the CSS
-    // sheds its box and the LABEL's tip flips to the committed-name
-    // copy (no new tooltip: dreev's anti-clutter call)
-    document.querySelector('label[for="slug"]')
-      .setAttribute('data-tip', nameStoneTip);
+    // (the naming card retires here and the name stands as the
+    // nameplate, which wears the committed-name tip from birth — so
+    // the dead-field glitch dreev reported, clicking the name mid-
+    // blub and nothing happening, has no field left to happen in)
     syncNamed();  // the page is somewhere now: everything wakes
     $('banner').hidden = true;  // landing somewhere real clears any
                                 // dead-end sign still standing
@@ -2876,11 +2887,10 @@ async function switchAuction(a) {
 /* ------------------------------- wiring ------------------------------- */
 
 function wireUp() {
-  // The resting truth of an empty page, stamped unconditionally
-  // (dreev caught the padlock resting on the HTML's old "Reveal
-  // bids!"): first a name, then bidders. Any real render paints
-  // over it.
-  setTip($('reveal'), needNameTip);
+  // the nameplate's tip: the committed-name words, once and for good
+  // (the nameplate only shows on a named page). data-tip only:
+  // setTip's aria-label would rename the heading itself.
+  $('nameplate').setAttribute('data-tip', nameStoneTip);
   // the + row's field reuses its commit button's own words
   $('roster-input').setAttribute('aria-label', addCopy);
 
@@ -2889,7 +2899,8 @@ function wireUp() {
   // so focus on one serves nothing). This also drops any focus-tip
   // and, in capture phase, lands before showModal records its
   // focus-restore target (else dialog-close re-sticks the opener's
-  // tip). Word-hosts (the auction label) keep their tap-to-focus tips.
+  // tip). Word-hosts (the auction label, the nameplate) keep their
+  // tap-to-focus tips.
   // Buttons shed POINTER focus on activation (tooltip hygiene: a
   // clicked button must not park its focus-leg tip). Keyboard
   // activation keeps focus where the keyboard put it — e.detail is
@@ -2909,7 +2920,10 @@ function wireUp() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     const f = e.target.closest('input, textarea');
-    if (f) { f.value = f.defaultValue; f.blur(); }
+    // ...and an objection ring goes with the words it objected to
+    // (the 2026-12-02 decisions: it outlived them until some later
+    // render; only CSS reads the class)
+    if (f) { f.value = f.defaultValue; f.classList.remove('error'); f.blur(); }
   }, true);
 
   // The singleton tip's reasons: pointer and focus, tracked globally.
@@ -3208,11 +3222,19 @@ async function init() {
   locate();
   if (!slug) {
     $('slug').focus();
+    // The resting truth of an empty page (dreev caught the padlock
+    // resting on the HTML's old "Reveal bids!"): first a name, then
+    // bidders. Stamped on THIS leg only since the 2026-12-01 round:
+    // the words now also print under the grayed REVEAL! as its
+    // caption, and on a named page they'd be a lie for the whole
+    // arrival read, so a named page wears nothing until its first
+    // render knows the roster. (An unconfigured page, which returned
+    // above, rests tipless: silent, never wrong.) data-tip alone, as
+    // in renderStatus: the printed REVEAL! stays in the spoken name.
+    $('reveal').setAttribute('data-tip', needNameTip);
   } else {
     setPath(slug);
     $('slug').disabled = true;  // arrived named: the name is stone
-    document.querySelector('label[for="slug"]')  // ...and the label's
-      .setAttribute('data-tip', nameStoneTip);    // tip says so
     paintCached();
     await refresh();
   }

@@ -10,15 +10,25 @@
    --accent-ink at AA, the star is coin gold, and shadows are hard
    offsets (the button-press look), never soft blurs. The frontend suite's palette
    fence enforces all of this structurally (no indigo band, navy
-   neutrals, AA on-accent) over every token in both themes. */
+   neutrals, AA on-accent) over every token in both themes.
+   THE POWDER PAGE (the 2026-12-01 designer round, dreev's go): the
+   ice paper deepened to powder so the white cards stand off their
+   ground (OKLab step .041 -> .105; tgdinner's is .121), the dots
+   went navy-faint so texture never outranks structure, dark mode
+   lifted its cards off a deeper page with a shadow that reads, and
+   the closed page's paper became its own token. */
 :root {
-  --bg: #eaf4ff;
+  --bg: #cde1f5;
   --card: #ffffff;
   --fg: #1a2e53;
   --muted: #4a6289;
-  --border: #b9c9e6;
-  --accent: #0c8443;
-  --accent-soft: #dcf5e6;
+  --border: #9eb5cf;  /* darker with the page: dashed slots still read
+                         against wells that are page-colored now */
+  --accent: #0b7a3e;  /* one notch deeper than the arcade's #0c8443
+                         (dreev, 2026-12-02): AA headroom for every
+                         green label, hover tints included */
+  --accent-soft: #dcf5e6;  /* the hover tint, visible on white again:
+                              the deeper accent keeps its label AA on it */
   --accent-ink: #ffffff;
   --ok-fg: #0b7a3e;
   --ok-bg: #d8f8e5;
@@ -27,43 +37,49 @@
      bgColor-danger-muted, light and dark themes verbatim */
   --err-fg: #d1242f;
   --err-bg: #ffebe9;
-  --glow: rgba(12, 132, 67, 0.35);
+  --glow: rgba(11, 122, 62, 0.35);  /* the accent's own glow */
   --shimmer: rgba(11, 122, 62, 0.22);
-  --grid: rgba(41, 173, 255, 0.16);
+  --grid: rgba(26, 46, 83, 0.05);
   --star: #ffb703;
-  --star-rim: #c98a00;  /* the lit star's outline: gold dark enough
-                           to hold the silhouette on white cards */
+  --star-rim: #c18400;  /* the lit star's outline: gold dark enough
+                           to hold the silhouette on white cards
+                           (3:1, the non-text floor) */
   --pop: 0 4px 0 rgba(26, 46, 83, 0.85);
   --wood: #ab5236;
+  --closed: #f0e3b8;  /* the closed page's paper: exactly the old
+                         --bg 72% / --star parchment, pinned */
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e1a2e;
-    --card: #16233c;
-    --fg: #e6eeff;
+    --bg: #071221;
+    --card: #17263b;  /* lifted off the page, one step shy of #18273c
+                         so Primer's verbatim --err-fg keeps AA on it */
+    --fg: #d8e0ed;
     --muted: #8fa5d0;
     --border: #35476b;
     --accent: #45d17c;
     --accent-soft: #17402a;
-    --accent-ink: #0e1a2e;
+    --accent-ink: #071221;
     --ok-fg: #6fe3a1;
     --ok-bg: #123524;
     --err-fg: #f85149;
     --err-bg: #f851491a;
     --glow: rgba(69, 209, 124, 0.30);
     --shimmer: rgba(111, 227, 161, 0.22);
-    --grid: rgba(120, 170, 255, 0.07);
+    --grid: rgba(120, 170, 255, 0.04);
     --star: #ffc233;
     --star-rim: #ffd76e;  /* rim flips lighter than fill: dark ground */
-    --pop: 0 4px 0 rgba(0, 0, 0, 0.55);
+    --pop: 0 4px 0 rgba(0, 0, 0, 0.9);
     --wood: #c97b54;
+    --closed: #46320c;  /* amber: the old mix went olive here and
+                           failed AA (muted 3.6:1) */
   }
 }
 
 /* Nunito, vendored (vendor/nunito-OFL.txt): a variable font, so one
    file carries every weight the chrome uses (600 body, 700 cells,
-   900 labels) */
+   800 labels and the nameplate, 900 pills) */
 @font-face {
   font-family: 'Nunito';
   src: url('vendor/nunito-latin-var.woff2') format('woff2');
@@ -93,8 +109,12 @@ body {
 body.revealed {
   /* DECISIVELY, since 2026-08-10 (dreev: closed vs open was too
      subtle) — the closed page's weather is unmistakable parchment,
-     not a hint of it */
-  background-color: color-mix(in srgb, var(--bg) 72%, var(--star));
+     not a hint of it. Its own token since the 2026-12-01 round
+     (was color-mix(--bg 72%, --star)): light keeps that exact
+     parchment, which a deeper --bg would have muddied to khaki, and
+     dark is re-derived amber because the mix went olive there and
+     failed AA. */
+  background-color: var(--closed);
 }
 
 main {
@@ -105,10 +125,10 @@ main {
      war dialog */
   max-width: 38rem;
   /* the top is the corner chips' own strip: they sit wholly in
-     the page margin, never straddling the first card's border */
+     the page margin, never straddling the first block */
   padding: 3.35rem 0.9rem 3rem;  /* the chips' 4px hard shadow needs
                                     its own 8px of optical daylight
-                                    over the first card's border */
+                                    over the first block */
 }
 
 .card {
@@ -119,16 +139,57 @@ main {
   border-radius: 16px;
   box-shadow: var(--pop);
   padding: 1rem;
-  margin-bottom: 1.1rem;  /* the hard shadow eats 4px of the gutter */
+  margin-bottom: 1.5rem;  /* ONE rhythm between blocks (the 2026-12-01
+                             designer round): 20px of daylight past
+                             the 4px hard shadow, the nameplate's own
+                             gap too */
 }
+
+/* THE NAMEPLATE (the 2026-12-01 designer round, dreev's go): a named
+   page's name is the page's one heading, set on the ground at up to
+   twice body size, with no card and no label over it (dreev: let's drop
+   the word "auction") while the naming card retires (the swap
+   below). History: from 07-19 the committed name was the disabled
+   #slug with its border gone, so it read as the title and not a
+   glitching field (dreev clicked it mid-blub and "nothing happened";
+   he vetoed question-mark cursors). A heading is never a field at
+   all. The ink sits on the cards' text rail (their 3px border plus
+   1rem padding); fit-content makes the tip zone the name's ink, not
+   the whole line; long names WRAP, so an -archiveN suffix never
+   hides. min-height: before app.js runs the nameplate is empty, so it
+   reserves its one line, and a named URL's first paint already holds
+   the line its name lands in. */
+.nameplate {
+  width: fit-content;
+  min-height: 1lh;  /* one line of its own line-height, by definition */
+  margin: 0 calc(1rem + 3px) 1.25rem;  /* 20px to the next block: the
+                                          rhythm (no pop to hand back) */
+  font-size: clamp(1.375rem, 0.6rem + 4.2vw, 2rem);  /* 23px at 320,
+                                     26px at 390, 32px from ~533px */
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* THE SWAP, keyed on body.unnamed (the one owner's explicit class,
+   app.js syncNamed): an unnamed page shows no nameplate and a named
+   page no naming card. A state-keyed display branch, disclosed.
+   Before app.js runs, index.html's one inline line guesses the class
+   from the URL (the bare / is unnamed) so a cold first paint already
+   has its final shape on both roads (dreev, 2026-12-02: "conditioning
+   on the URL seems reasonable here"); syncNamed corrects any guess. */
+body.unnamed .nameplate { display: none; }
+body:not(.unnamed) .card:has(#slug) { display: none; }
 
 
 .field label {
   display: block;
   font-size: 0.75rem;
-  font-weight: 900;
+  /* ONE eyebrow recipe with the column heads (the 2026-12-01 round):
+     800 and 0.08em, inside Butterick's 5-12% for caps */
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   color: var(--fg);
   margin-bottom: 0.25rem;
 }
@@ -140,15 +201,25 @@ input:not([type]),  /* every input in the app is typeless */
   font: inherit;
   color: inherit;
   background: transparent;
-  border: 2px solid var(--fg);  /* ink outlines: the arcade cell */
+  /* the FIELD family's outline is quiet ink (the 2026-12-01 round,
+     dreev's go, retiring full-ink cells): cards and chips keep the
+     arcade's full ink, so outline weight carries the hierarchy again.
+     Muted still reads 6:1 on a card, twice the non-text floor. */
+  border: 2px solid var(--muted);
   border-radius: 10px;
   padding: 0.5rem 0.6rem;
   width: 100%;
 }
 
+/* EVERY FIELD RING sits outside the field's quiet border, 1px off it,
+   the buttons' own ring (the 2026-12-02 decisions; it overlapped the
+   border at -1px, which once the outlines went muted made focus a
+   faint hue change, and on your own green bid field nearly invisible).
+   Focus and objection rings share the offset, so an objection landing
+   on a focused field never jumps. */
 input:focus, .rebid textarea:focus, .descedit:focus {
   outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline-offset: 1px;
 }
 
 /* The gavel disables the bid editor and the name fields, but their
@@ -157,30 +228,24 @@ input:focus, .rebid textarea:focus, .descedit:focus {
    -webkit-text-fill-color plus opacity (fill beats color — dreev's
    grayed final bid), so all three axes get pinned. The grayed-🎉
    class of bug: when text looks washed, check every ink channel. */
-.rebid textarea:disabled, .rename input:disabled, #slug:disabled {
+.rebid textarea:disabled, .rename input:disabled {
   color: var(--fg);
   -webkit-text-fill-color: var(--fg);
   opacity: 1;
 }
-
-/* Names are chosen once: the committed name sheds its input box and
-   reads as the page's title, not a glitching field (dreev clicked it
-   mid-blub and "nothing happened"). Same geometry — only the border
-   goes; no cursor games (dreev vetoed the question mark). */
-#slug:disabled { border-color: transparent; }
 
 input::placeholder { color: var(--muted); opacity: 0.8; }
 
 .at-wrap {
   display: flex;
   align-items: center;
-  border: 2px solid var(--fg);
+  border: 2px solid var(--muted);  /* the field family's quiet ink */
   border-radius: 10px;
   padding-left: 0.6rem;
   position: relative;  /* anchors the + row's SAVE */
 }
 
-.at-wrap:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+.at-wrap:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* the + row's column: the bordered @-box on top, its .gorow below —
    outside the border, like every button row (dreev) */
@@ -202,11 +267,12 @@ button { font: inherit; cursor: pointer; }
 /* ------------------------------ tooltips ------------------------------ */
 /* The AUCTION tip rides the label itself (the ? icons are retired;
    PARTICIPANTS explains itself in the help popup); tabindex="-1"
-   makes tap-to-focus show it on touchscreens without a tab stop */
+   makes tap-to-focus show it on touchscreens without a tab stop.
+   The label lives on the unnamed page only now; a named page's
+   nameplate is the word-host, under the same tabindex law. */
 
 /* (dreev vetoed question-mark cursors app-wide; do not restore) */
 
-/* tooltips ride on ::before so ::after stays free for glyphs (the padlock) */
 /* THE tooltip (#tip in index.html): one element at body level,
    positioned by Floating UI from app.js — never a descendant of its
    host, so no ancestor stacking context, overflow clip, or z-index
@@ -241,21 +307,20 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
    richtext in the view pane; the corner toggle flips (the compact
    eat-the-richtext). No label — the placeholder explains. */
 
+/* THE BLUB'S OWN CARD (the 2026-12-01 designer round, dreev's go,
+   reversing his 07-17 boxless request): #desc wears its .card recipe
+   like every other content block, so the page reads "header on the
+   ground, content in cards". The 07-17 worry (a card read as
+   "editable here") was answered since: the pencil is THE edit
+   affordance at rest, and in editing mode the source field's own
+   border still marks the editable half above the plain-prose
+   preview. */
 .desc { position: relative; padding: 0.75rem 1rem; }
-
-/* Rendered blub = prose on the page, in BOTH modes: the "editable
-   here" box lives on the source field itself (dreev), so
-   the card never wears one — editing shows field and buttons above
-   plain prose. Colors go transparent rather than the border going
-   away so nothing shifts by its width; the hard arcade shadow goes
-   with them (a shadow under an invisible card read as a stray
-   line). */
-.desc { background: transparent; border-color: transparent; box-shadow: none; }
 
 /* the field objection recipe, same as the bid editor's (glow and all) */
 .descedit.error {
   outline: 2px solid var(--err-fg);
-  outline-offset: -1px;
+  outline-offset: 1px;
   filter: drop-shadow(0 0 0.25rem
             color-mix(in srgb, var(--err-fg) 45%, transparent));
 }
@@ -423,8 +488,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
    editor is open (state.editor, heartbeat-fresh) the pencil takes
    accent ink and rocks gently about its graphite tip — the subtlest
    same-shape signal — and the tooltip names the editor */
-.desc.scribbling .desctoggle { color: var(--accent); }
+/* the accent rides the GLYPH (the 2026-12-02 decisions): on an empty
+   blub the button's own ink is the hint's muted, and the pencil must
+   still say someone's at the desk once Reduce Motion stills it */
 .desc.scribbling .desctoggle svg {
+  color: var(--accent);
   transform-origin: 15% 85%;
   animation: scribble 1.5s ease-in-out infinite alternate;
 }
@@ -555,7 +623,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
    discoverable, not hidden behind the first keystroke. */
 #slug.visited:placeholder-shown:not(:focus) {
   outline: 2px solid var(--err-fg);
-  outline-offset: -1px;
+  outline-offset: 1px;
   filter: drop-shadow(0 0 0.25rem
             color-mix(in srgb, var(--err-fg) 45%, transparent));
 }
@@ -585,6 +653,11 @@ body.unnamed .field .gorow { display: flex; }
   color: var(--muted);
   background: var(--card);
 }
+
+/* before app.js stamps its label (a cold first paint), the empty pill
+   holds one line of height, so the landing doesn't shift when the
+   words land (the 2026-12-02 cold-load decision) */
+.field .go:empty::before { content: '\00a0'; }
 
 /* ...and while the page is unnamed, everything downstream WAITS,
    grayed — never hidden (the fields inside are already disabled).
@@ -636,7 +709,15 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 }
 #banner-x:hover { opacity: 1; }
 
-#banner.err { background: var(--err-bg); color: var(--err-fg); }
+/* the error tint rides an opaque base (the 2026-12-01 review): dark
+   --err-bg is Primer's 10%-alpha muted token, verbatim, and a
+   see-through banner let the nameplate print through its words (and
+   read 3.2:1 over the dark closed amber). Light's --err-bg is opaque
+   already, so light is unchanged. */
+#banner.err {
+  background: linear-gradient(var(--err-bg), var(--err-bg)), var(--bg);
+  color: var(--err-fg);
+}
 #banner.ok { background: var(--ok-bg); color: var(--ok-fg); }
 
 /* THE BUSY VEIL (dreev 2026-08-06, retiring the tiles-dim: opacity
@@ -719,7 +800,8 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
   font: inherit;
   font-size: 1.05rem;
   font-weight: 900;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.1em;  /* inside Butterick's 5-12% for caps (was
+                             0.18em; the 2026-12-01 round) */
   color: var(--muted);
   background: var(--card);
   /* waiting = a dashed outline pill (the slot the button will
@@ -739,6 +821,29 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 }
 
 .reveal:not(:disabled):hover { filter: brightness(1.08); }
+
+/* THE GRAYED REVEAL! SAYS WHY (the 2026-12-01 designer round,
+   dreev's go): while the button is gray, its tip (dreev's words,
+   stamped by renderStatus) also prints under the label, so the
+   reason is in plain sight: few people hover or tap a dead button
+   to ask why it's dead, least of all on a phone, so the tip alone
+   hid who the auction waits on. The caption is exactly as visible as the tip:
+   renderStatus drops data-tip when the button arms or the auction
+   closes, and a named arrival starts tipless (init). A state-keyed
+   generated box, disclosed: it exists while the button is gray, and a
+   tipless gray button (a named page before its first render) holds
+   the caption's one line empty, so the words land without moving
+   anything (the 2026-12-02 cold-load decision). */
+.reveal:disabled::after {
+  content: attr(data-tip);
+  display: block;
+  min-height: 1lh;
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-wrap: balance;  /* a wrapped roll never orphans "bid..." */
+}
 
 @keyframes armglow {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }
@@ -796,8 +901,8 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
   align-items: center;
   gap: 0.4rem;
   padding: 0 calc(0.65rem + 2px);  /* the cells' padding + border */
-  font-size: 0.85rem;
-  font-weight: 900;
+  font-size: 0.85rem;  /* never changes: the ch column widths ride it */
+  font-weight: 800;  /* the eyebrow recipe, shared with .field label */
   letter-spacing: 0.08em;
   color: var(--fg);
 }
@@ -1085,19 +1190,37 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
    wears four, so it slims down to hold a similar footprint */
 .fete .stamp.consensus { font-size: 1.5rem; }
 
-.tiles { display: flex; flex-direction: column; gap: 0.4rem; }
+/* ROWS READ AS ROWS (the 2026-12-01 designer round): 14px between
+   rows against the 6.4px between a name and its own bid, 2.19:1, so
+   proximity groups each name with its bid (rows used to sit 6.4px
+   apart, spaced like cells; 12px at first, 14px since dreev's
+   2026-12-02 pick, clearing the house's 2:1 proximity floor). The
+   same 14px sits under the last row
+   as #tiles' own margin, not as the + row's margin-top: an empty
+   #tiles renders nothing, so a virgin ledger puts the + row exactly
+   where the first row will land (a margin-top on the + row collapses
+   into the head rule's 0.4rem on a virgin ledger, which kept the two
+   cases equal only while both were 0.4rem). */
+.tiles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  margin-bottom: 0.875rem;
+}
 
 /* THE ATTACHMENT CLEARANCE (dreev's challenge, 2026-08-15: "it
    needs to be obvious what field the button is attached to"). A
    floating pill says which field it belongs to by PROXIMITY alone —
    Gestalt: attached reads when the gap to its own field is clearly
    smaller than the gap to anything else, floor 2:1 (NN/g). The
-   ledger's row rhythm puts the next person's row 10.4px under a hot
+   ledger's row rhythm put the next person's row 10.4px under a hot
    pill; against the 8px commit step that's 1.3:1 — near-equidistant,
    the pill floats between two rows. So a hot bid row carries one
-   more 0.5rem under its pill: 18.4px to the neighbor, ratio 2.3,
-   matching where ADD PARTICIPANT (2.2, against REVEAL's standoff)
-   and the blub's SAVE (2.5, against the preview's) already sit.
+   more 0.5rem under its pill: 18.4px to the neighbor then, ratio
+   2.3, matching where ADD PARTICIPANT (2.2, against REVEAL's
+   standoff) and the blub's SAVE (2.5, against the preview's) sat.
+   Since the 2026-12-02 rhythm the row gap alone gives 18px (2.25:1)
+   and the clearance makes it 26px (3.25:1).
    Scoped to .tiles: the + row and the blub have their own far
    neighbors at their own standoffs. HISTORY: this rule existed as
    0.3rem, was deleted earlier the same day as a vestige of the
@@ -1145,6 +1268,14 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
   align-items: center;
   gap: 0.75rem;
   padding-left: calc(2.55rem + 2px);  /* the participants rail */
+  /* ...and when the row can't hold everyone (a phone: stamp +
+     Archive + three 44px arcs), it WRAPS rather than crushing the
+     stamp into five lines or pushing the deck off the card (the
+     2026-12-01 designer round: 390px broke the date at its hyphens,
+     320px scrolled sideways). Wherever it fits it stays one row —
+     wrapping only ever happens to a row that would overflow. */
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
 }
 
 #status.revealed .tombstone,
@@ -1173,6 +1304,16 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 #status.revealed .tile .x { display: none; }
 #status.revealed .tu { visibility: hidden; }
 #status.revealed .tu.selected { visibility: visible; }
+
+/* ...and the frozen names shed their field boxes (the 2026-12-01
+   round, dreev's go): a finished record reads as a result, as the
+   frozen auction name already did. Color, not width, so the
+   header-over-cell axis and the one-line law hold. Unboxed, a name
+   clipped at its column must say so: the ellipsis, paid for with the
+   right padding no box needs anymore (the 2026-12-01 review: without
+   it the ellipsis cost 2-4 letters). State-keyed styles, disclosed. */
+#status.revealed .tile-name { border-color: transparent; padding-right: 0; }
+#status.revealed .rename input { text-overflow: ellipsis; }
 
 
 /* THE ARCHIVE control (dreev 2026-08-09): a quiet link-flavored
@@ -1210,11 +1351,29 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 
 /* THE INCARNATION DECK (dreev 2026-08-10, superseding the text
    links): wordless transport in the tombstone row — ‹ › » —
-   derived by the client from slug shape + state.arcs. display:
-   contents, so the buttons are the row's own flex items (centered
-   and gapped like their siblings); a family of one renders
-   nothing. */
-.evergreen { display: contents; }
+   derived by the client from slug shape + state.arcs. The deck is
+   ONE flex item of the row (it was display: contents until the
+   2026-12-01 designer round: as three loose items, a wrapping row
+   could split ‹ › from »), centered and gapped exactly like its
+   siblings, so on one line nothing moves; a family of one renders
+   nothing (the :empty rule below). */
+.evergreen {
+  display: flex;
+  align-items: center;
+  column-gap: inherit;  /* the row's own gap, carried inside the deck */
+  /* the deck RIGHT-ANCHORS (dreev: "consistent place between
+     archived and latest... important for clicking between
+     versions"): pushed to the row's right edge — on its own line
+     too, when the row wraps — its x never moves with the stamp's
+     variable-width date or the Archive control */
+  margin-left: auto;
+}
+
+/* ...and a family of one renders NOTHING: as a flex item even an
+   empty deck took the row's gap and could wrap onto a phantom line of
+   its own, 8px of nothing on closed pages at 352-362px (the 2026-12-01
+   review). The #tiles:empty convention. */
+.evergreen:empty { display: none; }
 
 .evergreen .arc {
   /* MINI-CHIPS (dreev: "nicer somehow, while still being subtle"):
@@ -1239,12 +1398,6 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
   color: var(--muted);
   cursor: pointer;
 }
-
-/* the deck RIGHT-ANCHORS (dreev: "consistent place between
-   archived and latest... important for clicking between
-   versions"): pushed to the row's right edge, its x never moves
-   with the stamp's variable-width date or the Archive control */
-.evergreen .arc:first-child { margin-left: auto; }
 
 .evergreen .arc:hover:not(:disabled) {
   color: var(--accent);
@@ -1314,7 +1467,7 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 #status.unclaimed .addrow .you-hint { visibility: visible; }
 
 /* The person cell: a normal one-line field. Same border-and-padding
-   geometry as the bid card (1px + 0.3rem), so the two first lines sit
+   geometry as the bid card (2px + 0.3rem), so the two first lines sit
    level and a one-line row's two pieces are exactly equal heights —
    but flat and unfilled where the card wears fills and shadows. */
 .tile-name {
@@ -1326,7 +1479,7 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
      column (latent since the ledger's coarse layout; surfaced by
      Nunito's metrics, pinned by the fatfinger 320 qual) */
   width: 100%;
-  border: 2px solid var(--fg);
+  border: 2px solid var(--muted);  /* the field family's quiet ink */
   border-radius: 10px;
   padding: 0.3rem 0.65rem;
   font-weight: 700;
@@ -1421,6 +1574,12 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
      under the × (2026-07-30 designer round) */
   max-width: 100%;
   overflow: hidden;
+  /* an overflow-hidden inline-block's baseline is its bottom margin
+     edge (CSS 2.1 §10.8): on the text baseline it grew the card by
+     the descender, 7px past its name field, the moment bids sealed
+     (the 2026-12-01 designer round). Top-aligned, the row keeps the
+     one-line law. */
+  vertical-align: top;
 }
 
 /* the star radio for who-you-are: ☆ = claimable, dimmed ☆ = claimed
@@ -1429,8 +1588,10 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 /* The stars are radio buttons: one solid glyph everywhere, drawn as
    a hollow OUTLINE (transparent fill + text-stroke) until .selected
    fills it glowing gold. Dimming rides the outline's alpha, never
-   element opacity: opacity would dim the ::before tooltip with the
-   glyph and stacking-trap it behind the rows below. */
+   element opacity. (Its original reason, that opacity would dim a
+   ::before tooltip with the glyph and stacking-trap it behind the
+   rows below, died with the singleton #tip on 2026-07-18; whether
+   the law still earns its keep is an open design-sweep flag.) */
 .tu {
   flex: none;
   display: grid;
@@ -1526,7 +1687,7 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
    (dreev: "shouldn't the field just highlight itself?") */
 .tile-name:focus-within {
   outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline-offset: 1px;
 }
 
 /* × removes the whole row from the roster; grayed once a bid is in */
@@ -1605,7 +1766,7 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
    re-submission stack sheets. */
 .rebid textarea.error, #slug.error {
   outline: 2px solid var(--err-fg);
-  outline-offset: -1px;
+  outline-offset: 1px;
   filter: drop-shadow(0 0 0.25rem
             color-mix(in srgb, var(--err-fg) 45%, transparent));
 }
@@ -1615,7 +1776,7 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
    matched nothing visible (dreev) */
 .tile-name:has(input.error), .at-wrap:has(input.error) {
   outline: 2px solid var(--err-fg);
-  outline-offset: -1px;
+  outline-offset: 1px;
   filter: drop-shadow(0 0 0.25rem
             color-mix(in srgb, var(--err-fg) 45%, transparent));
 }
@@ -1649,6 +1810,14 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
   background-color: var(--shimmer);
 }
 
+/* ...except on a card, whose paper the translucent tint would
+   replace (the page would show through the blub's card mid-save):
+   the same shimmer composited onto the card, exactly, since
+   --shimmer is --ok-fg at 22% alpha in both themes */
+.desc.committed {
+  background-color: color-mix(in srgb, var(--ok-fg) 22%, var(--card));
+}
+
 /* the fade on clearing rides the tintable elements themselves (a
    transition on .committed alone would vanish with the class) */
 .desc, input:not([type]), .descedit, .rebid textarea {
@@ -1657,7 +1826,8 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 
 /* Empty slots breathe slowly: unmistakably awaiting a bid, unmistakably
    not a loading spinner. (Both pieces still breathe, in phase — the
-   slot in chrome, the person field in INK, its border constant; the
+   slot in its dashed border, the person field in INK, its border
+   constant; the
    tile carries the phase-lock delay inline and the pieces inherit
    it.) */
 
@@ -1678,9 +1848,9 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 
 .tile.mine {
   --lift: var(--pop);
-  /* the 4px pop shadow inks into the 6.4px tile gap: hand the row
+  /* the 4px pop shadow inks into the 14px tile gap: hand the row
      back the daylight its shadow eats (the .card gutter's own
-     discount, style.css ~117) */
+     discount) */
   margin-bottom: 4px;
 }
 
@@ -1711,26 +1881,31 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
 
 .tile.mine .gorow { margin-top: calc(0.5rem + 4px); }
 
+/* the slot breathes in its dashed BORDER only (the 2026-12-02
+   decisions): the fill stays the page-colored well, since a pulsing
+   fill on the powder page flashed every waiting row near-white, in
+   sync */
 @keyframes breathe {
-  0%, 100% { border-color: var(--border); background-color: var(--bg); }
-  50%      { border-color: var(--accent); background-color: var(--accent-soft); }
+  0%, 100% { border-color: var(--border); }
+  50%      { border-color: var(--accent); }
 }
 
-/* the same pulse for a boxless element: ink instead of chrome */
+/* the same pulse for a boxless element: ink instead of chrome — muted
+   up to full ink and back, never into the bid-is-in green (the
+   2026-12-01 round: the peak was --accent, a hair from a bid-in
+   name's --ok-fg, so a waiting row looked done at every peak) */
 @keyframes breathe-ink {
   0%, 100% { color: var(--muted); }
-  50%      { color: var(--accent); }
+  50%      { color: var(--fg); }
 }
 
 /* the + row: the ledger's last line, a standing invitation to add a
    person. Its one piece is name-sized — the field takes a name, not a
    bid — and doesn't breathe (that means "awaiting a bid"). It sits
-   outside #tiles (renders never touch it), so the row gap must be its
-   own margin. */
-.tile.addrow { margin-top: 0.4rem; }
-
-/* the + row's pill overflows RIGHTWARD into the empty bid column
-   (flex-end would spill the now-unbreakable label over the star) */
+   outside #tiles (renders never touch it); the row gap above it is
+   #tiles' own margin (see .tiles). The + row's pill overflows
+   RIGHTWARD into the empty bid column (flex-end would spill the
+   now-unbreakable label over the star). */
 .addrow .gorow { justify-content: flex-start; }
 
 /* gap 0 keeps the input hugging the @; the wrap's own font is the
@@ -1798,13 +1973,6 @@ body.unnamed #status { opacity: 0.6; }  /* dimmed, never illegible
   .tile-bid:has(.rebid.sprawl) { flex-basis: 100%; order: 1; }
 }
 
-/* the committed name keeps the input's geometry (border-color
-   transparent, deliberate), which hangs 10px of invisible input
-   chrome below the ink — the page's first card read bottom-heavy
-   (18px above the label vs 31px below the name). State-scoped trim
-   at the commit moment, when the card reflows anyway. */
-main > .card:has(#slug:disabled) { padding-bottom: 0.35rem; }
-
 /* the tight header label rests hidden; the truly-skinny tier
    below swaps it in */
 .th-tight { display: none; }
@@ -1824,16 +1992,6 @@ main > .card:has(#slug:disabled) { padding-bottom: 0.35rem; }
   .addrow .at-wrap { width: 5.2rem; }
   .th-full { display: none; }
   .th-tight { display: inline; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tile-name, .tile-bid, .bid-card.slot, .gavel .mallet,
-  .gavel .bang, .gavel .block, #status.just-revealed,
-  .reveal:not(:disabled) {
-    animation: none;
-  }
-
-  .seal .shackle { transition: none; }
 }
 
 /* The footer whispers: no rule line (the whitespace separates), no
@@ -2120,6 +2278,11 @@ footer .version { letter-spacing: 0.04em; }  /* full muted ink: the
    the danger ink; Keep theirs stays the quiet default */
 .warbtn.mine { color: var(--err-fg); border-color: var(--err-fg); }
 
+/* ...and its hover turns that pair inside out, a red fill under card-
+   colored text (the 2026-12-02 decisions): on the shared mint hover
+   dark mode's red label read 3.47:1 */
+.warbtn.mine:hover { color: var(--card); background: var(--err-fg); }
+
 /* The help reads like a PAPER (dreev: "LaTeX style but
    still super mobile-friendly"): book serifs at phone-readable size,
    centered title, justified-and-hyphenated body (justification
@@ -2181,7 +2344,7 @@ footer .version { letter-spacing: 0.04em; }  /* full muted ink: the
   .addrow .at-wrap, .addrow .at-wrap input { font-size: 1.1rem; }
 
   /* the corner chips grow to thumb size here (below), so their
-     strip above the first card grows with them */
+     strip above the first block grows with them */
   main { padding-top: 4.2rem; }
 
   /* the dialogs' x joins the every-control thumb law (it was the
@@ -2242,6 +2405,14 @@ footer .version { letter-spacing: 0.04em; }  /* full muted ink: the
     margin: -0.7rem -1rem;
   }
 
+  /* ...and the empty state's in-flow invitation keeps the same
+     hand-back: its base rule zeroes the padding (0,5,0 beats the
+     0,1,0 above), but the negative margin survived it, hanging the
+     words 16px off the text rail in a 24px target (the 2026-12-01
+     designer round). Padding and margin cancel again: ink on the
+     rail, 44px of reach. */
+  .desc.viewing .descview:empty ~ .desctoggle { padding: 0.7rem 1rem; }
+
   .corner .icon { width: 2.75rem; height: 2.75rem; font-size: 1.15rem; }
 
   .corner .icon svg { width: 1.35rem; height: 1.35rem; }
@@ -2267,4 +2438,43 @@ footer .version { letter-spacing: 0.04em; }  /* full muted ink: the
   /* the name column keeps its desktop FOOTPRINT (12ch of 1rem is the
      old 15ch of 0.85rem): bigger glyphs must not starve the bid
      column, which owns the row on a phone */
+}
+
+/* REDUCE MOTION (the 2026-12-02 decisions, fixing a leak older than
+   the round): each looping animation's opt-out restates the selector
+   that starts it, and this block sits at the END of the file, so
+   equal specificity plus later source wins every time. (A bare
+   .tile-name lost to .tile:not(.has-bid):not(.mine) .tile-name, and
+   the gavel's parts lost to their state selectors, so waiting names
+   kept breathing and the busy gavel kept hammering under Reduce
+   Motion.) The busy gavel alone keeps moving, at half speed: it is
+   the one "still working" signal through /exec waits of many
+   seconds, and a frozen spinner reads as a hung page (Bootstrap's
+   reduced-motion rule for spinners; dreev: "half speed for people
+   who hate motion"). 2.3s doubles the 1.15s hammer period; a story
+   qual pins the 2x against the live animations, so they can't
+   drift apart. */
+@media (prefers-reduced-motion: reduce) {
+  .tile:not(.has-bid):not(.mine) .tile-name,
+  .bid-card.slot,
+  .desc.scribbling .desctoggle svg,
+  .tile.updated .bid-card,
+  #status.just-revealed,
+  .reveal:not(:disabled) {
+    animation: none;
+  }
+
+  #status.stale .gavel .mallet, #status.verdict .gavel .mallet,
+  #status.stale .gavel .bang, #status.verdict .gavel .bang,
+  #status.stale .gavel .block, #status.verdict .gavel .block,
+  .desc.committed > .gavel.mini .mallet,
+  .desc.committed > .gavel.mini .bang,
+  .desc.committed > .gavel.mini .block,
+  .war-diff .gavel.mini .mallet,
+  .war-diff .gavel.mini .bang,
+  .war-diff .gavel.mini .block {
+    animation-duration: 2.3s;
+  }
+
+  .seal .shackle { transition: none; }
 }

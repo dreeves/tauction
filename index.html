@@ -16,22 +16,29 @@
      JS, so every link shares this one card; the description is
      dreev's help copy, verbatim) -->
 <meta property="og:title" content="tauction">
-<meta property="og:description" content="We often use this for auctions but the idea is fairly general: getting responses from a group of people without them influencing each other.">
+<meta property="og:description" content="We use this for auctions but it's more general. You can use it to get responses from a group of people without them influencing each other.">
 <meta property="og:image" content="https://tauction.dreev.es/icons/gavelcoins.png">
 <meta property="og:url" content="https://tauction.dreev.es/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
 
 <!-- ==================== GITHUB PAGES 404 HACK ====================
-     index.html and 404.html are EXACT COPIES of each other, enforced
-     by a qual. GitHub Pages serves 404.html for every path that isn't
-     a real file, so shipping the whole app as the "404 page" means
-     any /slug URL loads the app directly: no redirects, no dead ends;
-     the URL bar itself names the auction.
-     EDIT index.html, NEVER 404.html, then run:  npm run sync-404
+     GitHub Pages serves 404.html for every path that isn't a real
+     file, and the publish step (.github/workflows/pages.yml) copies
+     this very file there, so any /slug URL loads the app directly: no
+     redirects, no dead ends; the URL bar itself names the auction.
+     No 404.html is tracked and nothing needs syncing by hand (serve.py
+     answers misses with index.html the same way, locally).
      ================================================================ -->
 </head>
 <body>
+<!-- THE COLD-PAINT GUESS (dreev 2026-12-02: "conditioning on the URL
+     seems reasonable here"): before app.js arrives, the page can't
+     know whether it's named, so this one line guesses from the URL
+     (the bare / is the unnamed landing) and a cold first paint
+     already has its final shape on both roads. app.js's syncNamed
+     stays the owner of body.unnamed and corrects any guess at init. -->
+<script>document.body.classList.toggle('unnamed', location.pathname === '/');</script>
 <main>
   <div class="corner">
     <!-- the Android-style share glyph (three nodes, two links), inline
@@ -58,6 +65,14 @@
        can bury it -->
   <div id="tip" hidden></div>
 
+  <!-- THE NAMEPLATE (the 2026-12-01 designer round, dreev's go): a
+       named page's name as the page's one heading, on the ground;
+       the naming card below retires once named (style.css's swap,
+       off body.unnamed). Born empty; syncNamed writes the slug, and
+       wireUp stamps its tip. tabindex="-1": tap-focusable for that
+       tip, not a tab stop (the auction label's precedent). -->
+  <h1 id="nameplate" class="nameplate" tabindex="-1"></h1>
+
   <section class="card">
     <div class="field">
       <!-- the label itself is the tooltip host (no ? icon);
@@ -70,7 +85,7 @@
       <!-- the name's commit button (copy stamped from stringles):
            tab out of a typed name lands HERE, not in browser chrome -->
       <div class="gorow"><button id="namego" class="go"
-        type="button"></button></div>
+        type="button" disabled></button></div>
     </div>
   </section>
 
@@ -163,14 +178,15 @@
          stringles; grayed (never gone) on an already-archived
          page. -->
     <button id="archive" class="archivego" type="button"></button>
-    <!-- THE INCARNATION LINKS (dreev 2026-08-09): the tombstone
-         slot's family chain — home (the base slug, when standing
+    <!-- THE INCARNATION DECK (dreev 2026-08-10, superseding the
+         2026-08-09 text links): the tombstone slot's family chain as
+         wordless ‹ › » buttons — home (the base slug, when standing
          on an archive) and the previous incarnation (greatest
          existing number below this page's own; a live page links
-         its newest archive). Populated by renderStatus from slug
-         shape + state.arcs alone; an empty family renders nothing,
-         so there is no display gate at all. Link text = the full
-         URL sans https://, no English. -->
+         its newest archive). Built by renderStatus from slug shape +
+         state.arcs alone; an empty family renders nothing (style.css
+         hides the empty span: as a flex item it would still take
+         the row's gap). -->
     <span id="evergreen" class="evergreen"></span>
     </div>
     <!-- the star, footnoted (the ★ glyph everywhere is
@@ -181,7 +197,7 @@
   <footer>
     <a href="/sourcery.html">sourcery</a>
     <span class="sep">·</span>
-    <span class="version">v2026.09.04-b</span>
+    <span class="version">v2026.12.01-a</span>
   </footer>
 </main>
 
